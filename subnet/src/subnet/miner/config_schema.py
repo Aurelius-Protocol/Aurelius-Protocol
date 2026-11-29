@@ -25,7 +25,11 @@ from urllib.parse import urlsplit
 
 from subnet.shared.config_snapshot import SnapshotInvalid, verify_snapshot
 from subnet.shared.canonicalization import parse_canonical_json
-from subnet.miner.trust import config_signing_pubkey
+from subnet.shared.lane_instances import (
+    LaneInstanceRefused,
+    instances,
+    registered_submission_schema,
+)
 
 _TYPES = {
     "string": str,
@@ -43,7 +47,9 @@ MAX_SNAPSHOT_BYTES = 2 * 1024 * 1024
 CONFIG_IO_TIMEOUT_S = 2.0
 CONFIG_REFRESH_S = 30.0
 CONFIG_MAX_AGE_S = 60.0
-CONFIG_START_TIMEOUT_S = 3.0
+CONFIG_START_TIMEOUT_S = 30.0
+CONFIG_REFRESH_TIMEOUT_S = 10.0
+CONFIG_START_RETRY_S = 1.0
 
 
 class SchemaUnavailable(Exception):
@@ -58,10 +64,12 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 def config_source(environ=None) -> tuple[str, str, str]:
     """Bind source and verification key together; running caches never switch authorities."""
     env = os.environ if environ is None else environ
+    pubkey = env.get("CONFIG_SIGNING_PUBKEY", "")
     try:
-        pubkey = config_signing_pubkey(env)
-    except ValueError as exc:
-        raise SchemaUnavailable(str(exc)) from None
+        if len(pubkey) != 64 or len(bytes.fromhex(pubkey)) != 32:
+            raise ValueError
+    except (TypeError, ValueError):
+        raise SchemaUnavailable("CONFIG_SIGNING_PUBKEY must be a 32-byte hex key") from None
     path = env.get("AURELIUS_CONFIG_SNAPSHOT")
     if path:
         return "file", path, pubkey
@@ -146,12 +154,21 @@ class ServingConfig:
         started = self._clock()
         try:
             entries = self._loader(self._source)
-            if not isinstance(entries, dict) or not any(
+            if not isinstance(entries, dict):
+                raise SchemaUnavailable("verified snapshot has no entries object")
+            has_schema = any(
                 key.startswith("config_schema.") and isinstance(value, dict)
                 for key, value in entries.items()
-            ):
+            )
+            if not has_schema:
+                has_schema = any(
+                    registered_submission_schema(entries, task) is not None
+                    for task, selected in instances(entries).items()
+                    if selected["status"] in {"active", "retiring"}
+                )
+            if not has_schema:
                 raise SchemaUnavailable("snapshot has no published schemas")
-            if self._clock() - started >= CONFIG_START_TIMEOUT_S:
+            if self._clock() - started >= CONFIG_REFRESH_TIMEOUT_S:
                 raise SchemaUnavailable("snapshot refresh deadline exceeded")
         except Exception as exc:  # one failed poll must not kill recovery
             with self._lock:
@@ -165,9 +182,10 @@ class ServingConfig:
 
     def _run(self):
         while not self._stop.is_set():
-            self.refresh()
-            self._initialized.set()
-            if self._stop.wait(CONFIG_REFRESH_S):
+            if self.refresh():
+                self._initialized.set()
+            delay = CONFIG_REFRESH_S if self._verified_at is not None else CONFIG_START_RETRY_S
+            if self._stop.wait(delay):
                 return
 
     def start(self):
@@ -177,6 +195,9 @@ class ServingConfig:
         self._thread.start()
         if not self._initialized.wait(CONFIG_START_TIMEOUT_S) or self.readiness()[0] != 200:
             self.close()
+            from subnet.shared.progress import recovery_exhausted
+
+            recovery_exhausted("miner", "startup_config_unavailable")
             raise SchemaUnavailable("no verified serving config available at startup")
         return self
 
@@ -194,10 +215,9 @@ class ServingConfig:
         with self._lock:
             if not self._fresh():
                 raise SchemaUnavailable("serving config unavailable or stale")
-            schema = self._entries.get(f"config_schema.{task_type}")
-            if not isinstance(schema, dict):
-                raise SchemaUnavailable("no published schema for requested task type")
-            return deepcopy(schema)
+            return _selected_schema(
+                self._entries, task_type, missing="no published schema for requested task type"
+            )
 
     def readiness(self):
         with self._lock:
@@ -217,14 +237,28 @@ class ServingConfig:
 
 
 def load_published_schema(task_type: str, operator_pubkey_hex: str | None = None) -> dict:
-    """Return the verified `config_schema.<task_type>` dict from the operator snapshot. Raises
-    SchemaUnavailable (never falls back to a lane import) if the snapshot is missing/invalid or
-    carries no schema for the type."""
+    """Read signed schema data or a signed installed-template selection.
+
+    A missing/invalid snapshot or unavailable template is closed. The miner
+    imports no lane implementation, and remote schema injection stays forbidden.
+    """
     entries = load_published_entries(operator_pubkey_hex)
+    return _selected_schema(entries, task_type)
+
+
+def _selected_schema(entries, task_type, *, missing=None):
+    try:
+        selected = registered_submission_schema(entries, task_type)
+    except LaneInstanceRefused:
+        raise SchemaUnavailable("installed instance schema selection unavailable") from None
+    if selected is not None:
+        return selected
     schema = entries.get(f"config_schema.{task_type}")
     if not isinstance(schema, dict):
-        raise SchemaUnavailable(f"no published config_schema for task_type {task_type!r}")
-    return schema
+        raise SchemaUnavailable(
+            missing or f"no published config_schema for task_type {task_type!r}"
+        )
+    return deepcopy(schema)
 
 
 def load_published_entries(operator_pubkey_hex: str | None = None) -> dict:
@@ -245,8 +279,7 @@ def main(argv: list[str] | None = None) -> int:
 
     `python -m subnet.miner.config_schema --out entries.json` reads the snapshot through the same
     seam every miner command uses (`AURELIUS_CONFIG_SNAPSHOT` file, else `CENTRAL_API_URL`
-    `/api/config`), verifies it against the shipped key or `CONFIG_SIGNING_PUBKEY` override,
-    and writes only the `entries`
+    `/api/config`), verifies it against `CONFIG_SIGNING_PUBKEY`, and writes only the `entries`
     object (the shape the ADR-0229 drills consume as `--entries`). An unverifiable snapshot exits 2
     and writes nothing; an existing output file is never overwritten.
     """
