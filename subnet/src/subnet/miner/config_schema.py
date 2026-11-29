@@ -23,6 +23,7 @@ import threading
 from copy import deepcopy
 from urllib.parse import urlsplit
 
+from subnet.miner.trust import config_signing_pubkey
 from subnet.shared.config_snapshot import SnapshotInvalid, verify_snapshot
 from subnet.shared.canonicalization import parse_canonical_json
 from subnet.shared.lane_instances import (
@@ -47,9 +48,7 @@ MAX_SNAPSHOT_BYTES = 2 * 1024 * 1024
 CONFIG_IO_TIMEOUT_S = 2.0
 CONFIG_REFRESH_S = 30.0
 CONFIG_MAX_AGE_S = 60.0
-CONFIG_START_TIMEOUT_S = 30.0
-CONFIG_REFRESH_TIMEOUT_S = 10.0
-CONFIG_START_RETRY_S = 1.0
+CONFIG_START_TIMEOUT_S = 3.0
 
 
 class SchemaUnavailable(Exception):
@@ -64,12 +63,10 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 def config_source(environ=None) -> tuple[str, str, str]:
     """Bind source and verification key together; running caches never switch authorities."""
     env = os.environ if environ is None else environ
-    pubkey = env.get("CONFIG_SIGNING_PUBKEY", "")
     try:
-        if len(pubkey) != 64 or len(bytes.fromhex(pubkey)) != 32:
-            raise ValueError
-    except (TypeError, ValueError):
-        raise SchemaUnavailable("CONFIG_SIGNING_PUBKEY must be a 32-byte hex key") from None
+        pubkey = config_signing_pubkey(env)
+    except ValueError as exc:
+        raise SchemaUnavailable(str(exc)) from None
     path = env.get("AURELIUS_CONFIG_SNAPSHOT")
     if path:
         return "file", path, pubkey
@@ -168,7 +165,7 @@ class ServingConfig:
                 )
             if not has_schema:
                 raise SchemaUnavailable("snapshot has no published schemas")
-            if self._clock() - started >= CONFIG_REFRESH_TIMEOUT_S:
+            if self._clock() - started >= CONFIG_START_TIMEOUT_S:
                 raise SchemaUnavailable("snapshot refresh deadline exceeded")
         except Exception as exc:  # one failed poll must not kill recovery
             with self._lock:
@@ -182,10 +179,9 @@ class ServingConfig:
 
     def _run(self):
         while not self._stop.is_set():
-            if self.refresh():
-                self._initialized.set()
-            delay = CONFIG_REFRESH_S if self._verified_at is not None else CONFIG_START_RETRY_S
-            if self._stop.wait(delay):
+            self.refresh()
+            self._initialized.set()
+            if self._stop.wait(CONFIG_REFRESH_S):
                 return
 
     def start(self):
@@ -195,9 +191,6 @@ class ServingConfig:
         self._thread.start()
         if not self._initialized.wait(CONFIG_START_TIMEOUT_S) or self.readiness()[0] != 200:
             self.close()
-            from subnet.shared.progress import recovery_exhausted
-
-            recovery_exhausted("miner", "startup_config_unavailable")
             raise SchemaUnavailable("no verified serving config available at startup")
         return self
 
@@ -279,7 +272,8 @@ def main(argv: list[str] | None = None) -> int:
 
     `python -m subnet.miner.config_schema --out entries.json` reads the snapshot through the same
     seam every miner command uses (`AURELIUS_CONFIG_SNAPSHOT` file, else `CENTRAL_API_URL`
-    `/api/config`), verifies it against `CONFIG_SIGNING_PUBKEY`, and writes only the `entries`
+    `/api/config`), verifies it against the shipped key or `CONFIG_SIGNING_PUBKEY` override,
+    and writes only the `entries`
     object (the shape the ADR-0229 drills consume as `--entries`). An unverifiable snapshot exits 2
     and writes nothing; an existing output file is never overwritten.
     """
