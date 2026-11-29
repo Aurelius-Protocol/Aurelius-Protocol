@@ -23,9 +23,14 @@ import threading
 from copy import deepcopy
 from urllib.parse import urlsplit
 
+from subnet.miner.trust import config_signing_pubkey
 from subnet.shared.config_snapshot import SnapshotInvalid, verify_snapshot
 from subnet.shared.canonicalization import parse_canonical_json
-from subnet.miner.trust import config_signing_pubkey
+from subnet.shared.lane_instances import (
+    LaneInstanceRefused,
+    instances,
+    registered_submission_schema,
+)
 
 _TYPES = {
     "string": str,
@@ -146,10 +151,19 @@ class ServingConfig:
         started = self._clock()
         try:
             entries = self._loader(self._source)
-            if not isinstance(entries, dict) or not any(
+            if not isinstance(entries, dict):
+                raise SchemaUnavailable("verified snapshot has no entries object")
+            has_schema = any(
                 key.startswith("config_schema.") and isinstance(value, dict)
                 for key, value in entries.items()
-            ):
+            )
+            if not has_schema:
+                has_schema = any(
+                    registered_submission_schema(entries, task) is not None
+                    for task, selected in instances(entries).items()
+                    if selected["status"] in {"active", "retiring"}
+                )
+            if not has_schema:
                 raise SchemaUnavailable("snapshot has no published schemas")
             if self._clock() - started >= CONFIG_START_TIMEOUT_S:
                 raise SchemaUnavailable("snapshot refresh deadline exceeded")
@@ -194,10 +208,9 @@ class ServingConfig:
         with self._lock:
             if not self._fresh():
                 raise SchemaUnavailable("serving config unavailable or stale")
-            schema = self._entries.get(f"config_schema.{task_type}")
-            if not isinstance(schema, dict):
-                raise SchemaUnavailable("no published schema for requested task type")
-            return deepcopy(schema)
+            return _selected_schema(
+                self._entries, task_type, missing="no published schema for requested task type"
+            )
 
     def readiness(self):
         with self._lock:
@@ -217,14 +230,28 @@ class ServingConfig:
 
 
 def load_published_schema(task_type: str, operator_pubkey_hex: str | None = None) -> dict:
-    """Return the verified `config_schema.<task_type>` dict from the operator snapshot. Raises
-    SchemaUnavailable (never falls back to a lane import) if the snapshot is missing/invalid or
-    carries no schema for the type."""
+    """Read signed schema data or a signed installed-template selection.
+
+    A missing/invalid snapshot or unavailable template is closed. The miner
+    imports no lane implementation, and remote schema injection stays forbidden.
+    """
     entries = load_published_entries(operator_pubkey_hex)
+    return _selected_schema(entries, task_type)
+
+
+def _selected_schema(entries, task_type, *, missing=None):
+    try:
+        selected = registered_submission_schema(entries, task_type)
+    except LaneInstanceRefused:
+        raise SchemaUnavailable("installed instance schema selection unavailable") from None
+    if selected is not None:
+        return selected
     schema = entries.get(f"config_schema.{task_type}")
     if not isinstance(schema, dict):
-        raise SchemaUnavailable(f"no published config_schema for task_type {task_type!r}")
-    return schema
+        raise SchemaUnavailable(
+            missing or f"no published config_schema for task_type {task_type!r}"
+        )
+    return deepcopy(schema)
 
 
 def load_published_entries(operator_pubkey_hex: str | None = None) -> dict:
