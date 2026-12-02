@@ -1836,8 +1836,9 @@ def test_btauth_authorizer_verifies_before_permit_and_reuses_one_nonce_store():
 
 def test_btauth_authorizer_accepts_permitted_sr25519_sender_with_real_sdk():
     import bittensor as bt
+    from bittensor.sp_core import Keypair
 
-    validator = bt.Keypair.create_from_mnemonic(bt.Keypair.generate_mnemonic(12), bt.CRYPTO_SR25519)
+    validator = Keypair.create_from_mnemonic(Keypair.generate_mnemonic(12), bt.CRYPTO_SR25519)
     receiver = fixed_minter("miner-hotkey").hotkey_ss58
     registered = RegisteredSet()
     registered.hotkeys = frozenset({validator.ss58_address})
