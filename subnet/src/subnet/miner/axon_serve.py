@@ -527,7 +527,7 @@ def build_envelope_json(
 
 
 def make_btauth_authorizer(bt, wallet, registered: RegisteredSet, *, nonce_store=None):
-    """Verify raw btauth/1 bytes and require a current validator permit.
+    """Verify SR25519 btauth/1 bytes and require a current validator permit.
 
     The entrypoint supplies Aurelius' crash-safe store.  The in-memory default exists only for
     isolated construction tests; production startup requires ``AURELIUS_BITTENSOR_NONCE_DB``.
@@ -552,6 +552,7 @@ def make_btauth_authorizer(bt, wallet, registered: RegisteredSet, *, nonce_store
                 method=method,
                 path=path,
                 self_hotkey_ss58=self_hotkey,
+                expected_crypto_type=bt.CRYPTO_SR25519,
                 nonce_store=nonce_store,
             )
         except bt.http_auth.AuthError as exc:

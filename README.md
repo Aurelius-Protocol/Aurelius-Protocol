@@ -39,6 +39,7 @@ are separate, and the [lane guides](lanes/README.md) document evaluator compatib
 
 The serving machine needs only your hotkey, never your private coldkey. If you don't have a
 registered hotkey yet, follow the [Bittensor mining guide](https://www.bittensor.com/docs/guides/mining).
+The miner uses standard SR25519 hotkeys for work authorization and validator requests.
 
 On your wallet machine, create a hotkey-only copy of the wallet:
 
