@@ -23,7 +23,7 @@ from subnet.miner.staging import StagingPool
 
 
 def _central() -> str:
-    return os.environ.get("CENTRAL_API_URL", "http://central-api:4000")
+    return os.environ.get("CENTRAL_API_URL", "https://central.aureliusaligned.ai").rstrip("/")
 
 
 def _get(path: str) -> dict:
@@ -65,7 +65,7 @@ def run_validate(task_type_default: str = "synthetic") -> int:
             )
             invalid += 1
             continue
-        errors = config_schema.validate_config(item.get("config", {}), schema)
+        errors = config_schema.validate_submission_config(task_type, item.get("config", {}), schema)
         if errors:
             invalid += 1
             print(f"[aurelius-miner] validate: item {i} INVALID: {'; '.join(errors)}", flush=True)
@@ -120,7 +120,10 @@ def run_readiness(task_type: str, fanout_window: int) -> int:
                 task_type=task_type,
                 schema_version=schema["schema_version"],
                 fanout_window=fanout_window,
-                validate=lambda cfg: config_schema.validate_config(cfg, schema),
+                validate=lambda cfg: config_schema.validate_submission_config(
+                    task_type, cfg, schema
+                ),
+                require_window_scoped=True,
             )
             if item is not None:
                 pool.pin_selection(item, fanout_window, persist=False)

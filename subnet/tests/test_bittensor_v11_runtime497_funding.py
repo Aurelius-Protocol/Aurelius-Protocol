@@ -32,7 +32,7 @@ def codecs():
     from bittensor._transport.codec import RuntimeCodec
 
     raw = (FIXTURE / "metadata.scale").read_bytes()
-    assert bt.__version__ == "11.0.0"
+    assert bt.__version__ == "11.3.7"
     assert hashlib.sha256(raw).hexdigest() == RUNTIME_PROFILES[497][0]
     capture = json.loads((FIXTURE / "capture.json").read_text())
     assert capture["metadata_sha256"] == RUNTIME_PROFILES[497][0]

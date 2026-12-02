@@ -256,7 +256,9 @@ def tick(path, state, *, head, entries, central, economics, fetch=request_json):
 def check_conflicts(pool, candidate):
     window = candidate["eligible_fanout_window"]
     if any(
-        x.get("eligible_fanout_window", -1) >= window and item_id(x) != item_id(candidate)
+        x["task_type"] == candidate["task_type"]
+        and x.get("eligible_fanout_window", -1) >= window
+        and item_id(x) != item_id(candidate)
         for x in pool.active_items()
     ):
         raise ValueError("another current/future candidate is enabled")
@@ -294,6 +296,10 @@ def main(argv=None):
                     raise ValueError("init requires --candidate, --bundle and --hotkey")
                 seed = json.loads(args.candidate.read_text())
                 seed = seed.get("candidate", seed)
+                if seed.get("task_type") != "interp_sae":
+                    raise ValueError(
+                        "automatic winner renewal is only available for legacy OLMo slots"
+                    )
                 identity_for(seed, args.hotkey)
                 state = {
                     "version": 1,

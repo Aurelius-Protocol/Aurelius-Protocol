@@ -9,8 +9,19 @@ from pathlib import Path
 
 from subnet.miner.config_schema import SchemaUnavailable, load_published_entries, validate_config
 from subnet.miner.journal import AttemptJournal, identity_for
-from subnet.miner.staging import StagingPool
+from subnet.miner.staging import StagingPool, item_id
 from subnet.miner.trust import config_signing_pubkey
+from subnet.shared.canonicalization import canonical_bytes
+from subnet.shared.lane_instances import instance_for_lane, instances, template
+from subnet.shared.managed_sae_pricing import managed_task
+from subnet.shared.sn37_economics import GENESIS_HASH
+from .managed import (
+    ARTIFACT_CONFIG,
+    check_managed_bundle,
+    managed_candidate,
+    managed_window,
+    require_qwen,
+)
 from .miner_checks import check_bundle, window_preview
 from .stage import build_candidate, selectable_slot_policy
 
@@ -25,20 +36,27 @@ def main(argv=None):
         return renew(argv[1:])
     parser = argparse.ArgumentParser(prog="aurelius-sae")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("check", "preview", "prepare"):
+    sub.add_parser("lanes", help="list signed managed lanes and legacy SAE slots")
+    for name in ("check", "preview", "prepare", "artifact-config"):
         command = sub.add_parser(name)
-        command.add_argument("--slot-id", required=True)
-        if name != "preview":
+        selection = command.add_mutually_exclusive_group(required=True)
+        selection.add_argument("--lane", help="managed lane ID from aurelius-sae lanes")
+        if name != "artifact-config":
+            selection.add_argument("--slot-id", help="legacy SAE slot ID")
+        if name in {"check", "prepare"}:
             command.add_argument("--bundle", required=True, type=Path)
         if name in {"preview", "prepare"}:
             command.add_argument(
-                "--head", type=int, required=True, help="observed finalized block height"
+                "--head",
+                type=int,
+                help="observed finalized block height (required for legacy slots)",
             )
             command.add_argument("--slot-epoch", type=int)
+            command.add_argument("--fanout-window", type=int)
         if name == "prepare":
             command.add_argument("--artifact-ref", required=True)
             command.add_argument("--hotkey", required=True)
-            command.add_argument("--sparsity-target", required=True)
+            command.add_argument("--sparsity-target", help="required for legacy slots")
             command.add_argument("--stage", action="store_true")
             command.add_argument("--pool")
             command.add_argument("--journal")
@@ -68,57 +86,16 @@ def main(argv=None):
             report = status_report(args)
         else:
             entries = load_published_entries()
-            policy = selectable_slot_policy(entries, args.slot_id)
-            if args.command in {"preview", "prepare"}:
-                report = window_preview(
-                    policy,
-                    head=args.head,
-                    epoch=args.slot_epoch,
-                    window_blocks=entries["window_blocks"],
-                )
-                report["head_source"] = "caller_supplied_finalized_observation"
-            if args.command == "check":
-                report = check_bundle(args.bundle, policy)
-            elif args.command == "prepare":
-                if report["status"] == "expired":
-                    raise ValueError("commit window expired; preview the next eligible epoch")
-                checks = check_bundle(args.bundle, policy)
-                if not checks["compatible"]:
-                    print(json.dumps(checks, indent=2, allow_nan=False))
-                    return 2
-                candidate = build_candidate(
-                    args.bundle,
-                    artifact_ref=args.artifact_ref,
-                    slot_id=args.slot_id,
-                    slot_epoch=report["slot_epoch"],
-                    sparsity_target=args.sparsity_target,
-                    policy=policy,
-                    window_blocks=entries["window_blocks"],
-                    ref_hotkey=args.hotkey
-                    if args.artifact_ref.startswith("aurelius-artifact://")
-                    else None,
-                )
-                errors = validate_config(
-                    candidate["config"], entries.get("config_schema.interp_sae")
-                )
-                if errors:
-                    raise ValueError("; ".join(errors))
-                identity = identity_for(candidate, args.hotkey)
-                journal = AttemptJournal(args.journal)
-                identifier = journal.record(
-                    identity, "prepared", "local", {"window": report, "checks": checks}
-                )
-                if args.stage:
-                    StagingPool(args.pool).add(candidate)
-                    journal.record(identity, "staged", "local")
-                report = {
-                    "attempt_id": identifier,
-                    "identity": identity,
-                    "window": report,
-                    "staged": args.stage,
-                    "candidate": candidate,
-                    "checks": checks,
-                }
+            if args.command == "lanes":
+                report = lane_report(entries)
+            elif args.lane:
+                policy = require_qwen(instance_for_lane(entries, args.lane))
+                if args.command == "artifact-config":
+                    print(canonical_bytes(ARTIFACT_CONFIG).decode())
+                    return 0
+                report = managed_report(args, policy, entries)
+            else:
+                report = legacy_report(args, entries)
         print(json.dumps(report, indent=2, sort_keys=True, allow_nan=False))
         return (
             2 if report.get("compatible") is False or report.get("status") == "unavailable" else 0
@@ -126,6 +103,118 @@ def main(argv=None):
     except (OSError, ValueError, RuntimeError, KeyError, SchemaUnavailable) as exc:
         print(json.dumps({"status": "unavailable", "error": str(exc)[:500]}))
         return 2
+
+
+def lane_report(entries):
+    from .stage import _slot_policies
+
+    return {
+        "managed_lanes": list(instances(entries).values()),
+        "legacy_slots": {
+            slot_id: policy["status"] for slot_id, policy in _slot_policies(entries).items()
+        },
+        "window_blocks": entries.get("window_blocks"),
+    }
+
+
+def managed_report(args, policy, entries):
+    if args.command == "check":
+        return check_managed_bundle(args.bundle, policy)
+    if args.slot_epoch is not None or getattr(args, "sparsity_target", None) is not None:
+        raise ValueError("managed lanes use --fanout-window and their installed sparsity profile")
+    if args.command == "prepare":
+        checks = check_managed_bundle(args.bundle, policy)
+        if not checks["compatible"]:
+            return checks
+    head = args.head if args.head is not None else mainnet_finalized_head()
+    window = managed_window(
+        policy, head=head, window_blocks=entries["window_blocks"], fanout_window=args.fanout_window
+    )
+    if args.head is None:
+        window["head_source"] = "chain_finalized"
+    if args.command == "preview":
+        return window
+    if window["status"] == "expired":
+        raise ValueError("fanout window expired; preview a new window")
+    candidate = managed_candidate(
+        checks, window, artifact_ref=args.artifact_ref, hotkey=args.hotkey
+    )
+    schema = template(policy["template_id"])["submission_schema"]
+    return record_candidate(args, candidate, window, checks, schema)
+
+
+def legacy_report(args, entries):
+    if getattr(args, "fanout_window", None) is not None:
+        raise ValueError("legacy slots use --slot-epoch")
+    policy = selectable_slot_policy(entries, args.slot_id)
+    if args.command == "check":
+        return check_bundle(args.bundle, policy)
+    if args.head is None:
+        raise ValueError("--head is required for legacy slots")
+    window = window_preview(
+        policy, head=args.head, epoch=args.slot_epoch, window_blocks=entries["window_blocks"]
+    )
+    window["head_source"] = "caller_supplied_finalized_observation"
+    if args.command == "preview":
+        return window
+    if args.sparsity_target is None:
+        raise ValueError("--sparsity-target is required for legacy slots")
+    if window["status"] == "expired":
+        raise ValueError("commit window expired; preview the next eligible epoch")
+    checks = check_bundle(args.bundle, policy)
+    if not checks["compatible"]:
+        return checks
+    candidate = build_candidate(
+        args.bundle,
+        artifact_ref=args.artifact_ref,
+        slot_id=args.slot_id,
+        slot_epoch=window["slot_epoch"],
+        sparsity_target=args.sparsity_target,
+        policy=policy,
+        window_blocks=entries["window_blocks"],
+        ref_hotkey=args.hotkey if args.artifact_ref.startswith("aurelius-artifact://") else None,
+    )
+    return record_candidate(
+        args, candidate, window, checks, entries.get("config_schema.interp_sae")
+    )
+
+
+def mainnet_finalized_head():
+    from subnet.bittensor_v11 import FinalizedRpc
+
+    rpc = FinalizedRpc(os.environ["SUBSTRATE_URL"])
+    try:
+        snapshot = rpc.snapshot()
+    finally:
+        rpc.close()
+    if snapshot.genesis_hash != GENESIS_HASH:
+        raise ValueError("finalized head is not from Bittensor mainnet")
+    return snapshot.block_number
+
+
+def record_candidate(args, candidate, window, checks, schema):
+    errors = validate_config(candidate["config"], schema)
+    if errors:
+        raise ValueError("; ".join(errors))
+    identity = identity_for(candidate, args.hotkey)
+    journal = AttemptJournal(args.journal)
+    identifier = journal.record(identity, "prepared", "local", {"window": window, "checks": checks})
+    if args.stage:
+        pool = StagingPool(args.pool)
+        if managed_task(candidate["task_type"]):
+            if not pool.add_once(candidate) and not pool.enabled().get(item_id(candidate), True):
+                raise ValueError("candidate is staged but disabled; use aurelius-miner pool enable")
+        else:
+            pool.add(candidate)
+        journal.record(identity, "staged", "local")
+    return {
+        "attempt_id": identifier,
+        "identity": identity,
+        "window": window,
+        "staged": args.stage,
+        "candidate": candidate,
+        "checks": checks,
+    }
 
 
 def status_report(args):
@@ -152,7 +241,11 @@ def status_report(args):
         identity = attempt["identity"]
         result = {"attempt_id": attempt["attempt_id"]}
         if args.refresh:
-            result["public"] = refresh(journal, identity, args.central)
+            result["public"] = (
+                {"status": "managed_lane_public_verdict_unavailable"}
+                if managed_task(identity["task_type"])
+                else refresh(journal, identity, args.central)
+            )
         if args.accounting and minter is not None:
             from subnet.miner.observation_client import observe
 

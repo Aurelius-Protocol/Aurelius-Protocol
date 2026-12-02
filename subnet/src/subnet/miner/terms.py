@@ -20,7 +20,7 @@ from typing import Mapping, TextIO
 
 from subnet.miner.staging import data_dir
 
-INCENTIVES_TERMS_VERSION = "2026-10-13"
+INCENTIVES_TERMS_VERSION = "2026-12-02"
 INCENTIVES_URL = "https://github.com/Aurelius-Protocol/Aurelius-Protocol/blob/main/INCENTIVES.md"
 ACCEPT_ENV = "AURELIUS_ACCEPT_INCENTIVES"
 _TRUTHY = {"y", "yes", "1", "true"}

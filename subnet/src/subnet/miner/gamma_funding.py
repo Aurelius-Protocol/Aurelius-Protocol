@@ -13,7 +13,7 @@ CONTRACT (capsule header)
   those routes only from ``prepare`` (an executable-quote action); this module deliberately
   does not call the two-proof ``status`` route from ``status`` — the hard rule wins over the
   feature wish, and the server does not expose the settlement receipt there at G6 anyway.
-- RAW COMPOSITION, NO SDK SUBMISSION: bittensor 11.0.0 has no gamma surface (G0 §d), so the
+- RAW COMPOSITION, NO SDK SUBMISSION: the miner uses reviewed raw gamma calls, and the
   spend call, the signed v4 extrinsic envelope and every storage key are composed/decoded by
   hand (SCALE primitives mirrored from :mod:`subnet.miner.prepared_extrinsic`, whose
   ``validate_unsigned_dict`` re-derives every extension byte before the payload is signed).

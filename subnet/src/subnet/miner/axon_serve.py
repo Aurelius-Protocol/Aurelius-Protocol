@@ -18,7 +18,7 @@ CONTRACT (capsule header)
   An ambiguous result is never retried across process or Compose-project restarts.
 - No HTTP socket opens until durable publication/recovery and the first finalized permit sync.
   The health sidecar then answers ready. Both surfaces have bounded concurrency/read deadlines.
-- SDK pin: bittensor 11.0.0. V11 provides no Axon/Dendrite/Synapse server; the application owns
+- The miner uses the reviewed Bittensor v11 SDK and owns
   HTTP and uses ``bittensor.http_auth`` for raw-body authentication and replay protection.
 - NO priority_fn: stake-ordered priority is economics-adjacent (STOP discipline).
 - bittensor imports stay lazy (inside functions): the node image imports this module bt-free.

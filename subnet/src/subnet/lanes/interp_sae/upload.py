@@ -117,7 +117,7 @@ def _require_plain_regular_file(path: Path) -> None:
         raise BundleError(f"bundle file must be a regular file: {path.name}")
 
 
-def prepare_upload(bundle_dir: Path) -> PreparedBundle:
+def prepare_upload(bundle_dir: Path, *, max_framed_bytes: int | None = None) -> PreparedBundle:
     """Authenticate the exact two-file S4 bundle and compute its digest and framed size.
 
     Refuses anything but a directory holding exactly ``cfg.json`` and ``sae_weights.safetensors``
@@ -144,6 +144,9 @@ def prepare_upload(bundle_dir: Path) -> PreparedBundle:
     if not cfg:
         raise BundleError("cfg.json is empty")
     weights_size = weights_path.stat().st_size
+    framed_size = _FRAMING_OVERHEAD_BYTES + len(cfg) + weights_size
+    if max_framed_bytes is not None and framed_size > max_framed_bytes:
+        raise BundleError(f"framed bundle exceeds {max_framed_bytes} bytes")
     try:
         hasher = S4BundleHasher(cfg, weights_size)
         with weights_path.open("rb") as handle:
@@ -157,7 +160,7 @@ def prepare_upload(bundle_dir: Path) -> PreparedBundle:
         weights_path=weights_path,
         weights_size=weights_size,
         digest=digest,
-        size=_FRAMING_OVERHEAD_BYTES + len(cfg) + weights_size,
+        size=framed_size,
     )
 
 
@@ -425,14 +428,16 @@ def main(argv: list[str] | None = None) -> int:
     """``aurelius-sae-upload --bundle DIR --slot-id S --url URL --wallet NAME`` (ADR-0205 §2)."""
     parser = argparse.ArgumentParser(
         prog="aurelius-sae-upload",
-        description="Upload a staged S4 SAE-Lens bundle to the artifact ingress (ADR-0205 §2).",
+        description="Upload a two-file SAE bundle to the artifact ingress.",
     )
     parser.add_argument(
         "--bundle",
         required=True,
         help="directory with exactly cfg.json and sae_weights.safetensors",
     )
-    parser.add_argument("--slot-id", required=True, help="ingress-admitted slot identifier")
+    selection = parser.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--slot-id", help="ingress-admitted legacy slot identifier")
+    selection.add_argument("--lane", help="managed lane ID from aurelius-sae lanes")
     parser.add_argument(
         "--url",
         required=True,
@@ -453,7 +458,16 @@ def main(argv: list[str] | None = None) -> int:
         "--journal", help="save a verified upload acknowledgement in the local journal"
     )
     args = parser.parse_args(argv)
+    from subnet.miner.config_schema import SchemaUnavailable, load_published_entries
+
     try:
+        slot_id = args.slot_id
+        if args.lane:
+            from subnet.shared.lane_instances import instance_for_lane
+            from .managed import require_qwen
+
+            policy = require_qwen(instance_for_lane(load_published_entries(), args.lane))
+            slot_id = policy["scoring_profile_id"]
         if os.environ.get("AURELIUS_REQUIRE_HOTKEY_ONLY_WALLET") != "true":
             raise UploadError("hotkey_only_wallet_required", 0)
         from subnet.miner.serve import load_bittensor_wallet
@@ -462,11 +476,19 @@ def main(argv: list[str] | None = None) -> int:
         wallet = load_bittensor_wallet()
         hotkey_ss58 = str(wallet.hotkey.ss58_address)
         signer = wallet.hotkey.sign
-        prepared = prepare_upload(Path(args.bundle))
+        if args.lane:
+            from .managed import DEFAULT_ARTIFACT_MAX_BYTES, inspect_qwen
+
+            prepared = prepare_upload(
+                Path(args.bundle), max_framed_bytes=DEFAULT_ARTIFACT_MAX_BYTES
+            )
+            inspect_qwen(prepared.cfg, prepared.weights_path)
+        else:
+            prepared = prepare_upload(Path(args.bundle))
         result = upload(
             url=args.url,
             prepared=prepared,
-            slot_id=args.slot_id,
+            slot_id=slot_id,
             hotkey_ss58=hotkey_ss58,
             nonce=secrets.token_hex(32),
             timestamp=int(time.time()),
@@ -493,11 +515,11 @@ def main(argv: list[str] | None = None) -> int:
 
             AttemptJournal(args.journal).upload(
                 hotkey_ss58,
-                args.slot_id,
+                slot_id,
                 prepared.digest,
                 {key: result.get(key) for key in ("ref", "digest", "status")},
             )
-    except (UploadError, ValueError, OSError) as exc:
+    except (UploadError, ValueError, OSError, RuntimeError, SchemaUnavailable) as exc:
         print(f"aurelius-sae-upload failed: {exc}", file=sys.stderr)
         return 2
     print(

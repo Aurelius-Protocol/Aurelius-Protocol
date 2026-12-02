@@ -1,11 +1,14 @@
 """Signed configuration to staged Qwen work-ID through the public miner."""
 
 import json
+import struct
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from subnet.axon_protocol import CANDIDATE_SOURCE_STAGING, PROTOCOL_VERSION
+from subnet.lanes.interp_sae import managed, miner_cli, stage, upload
+from subnet.miner import cli
 from subnet.miner.candidates import NoCandidateAvailable, candidate_for_request
 from subnet.miner.config_schema import ServingConfig
 from subnet.miner.staging import ELIGIBLE_FANOUT_WINDOW, StagingPool
@@ -14,12 +17,13 @@ from subnet.shared.lane_instances import METRICS, QWEN_PROFILE_ID, QWEN_TEMPLATE
 from subnet.shared.lane_rewards import default_lifecycle
 from subnet.shared.signing import verify_work_id_v2
 
-from .miner_fixtures import fixed_keypair, fixed_minter
+from .miner_fixtures import fixed_keypair, fixed_minter, mount_wallet
 
 pytestmark = pytest.mark.miner
 
 
-def test_signed_qwen_lane_can_stage_and_authorize_a_large_artifact(tmp_path, monkeypatch):
+@pytest.fixture
+def signed_qwen(tmp_path, monkeypatch):
     monkeypatch.setenv("AURELIUS_MINER_DATA", str(tmp_path))
     instance_id = "11111111-1111-4111-8111-111111111111"
     task_type = "managed_sae_" + instance_id.replace("-", "")
@@ -41,7 +45,7 @@ def test_signed_qwen_lane_can_stage_and_authorize_a_large_artifact(tmp_path, mon
         "effective_from_block": 100,
         "retire_at_block": 0,
     }
-    body = {"entries": {"lane.qwen_fixture": lane}}
+    body = {"entries": {"lane.qwen_fixture": lane, "window_blocks": 100}}
     digest = canonical_hash(body)
     signer = Ed25519PrivateKey.generate()
     signature = signer.sign(SNAPSHOT_SIGNATURE_DOMAIN + f"{digest}|1".encode())
@@ -56,11 +60,17 @@ def test_signed_qwen_lane_can_stage_and_authorize_a_large_artifact(tmp_path, mon
             }
         )
     )
+    monkeypatch.setenv("AURELIUS_CONFIG_SNAPSHOT", str(snapshot))
+    monkeypatch.setenv("CONFIG_SIGNING_PUBKEY", signer.public_key().public_bytes_raw().hex())
     serving = ServingConfig(
         source=("file", str(snapshot), signer.public_key().public_bytes_raw().hex())
     )
     assert serving.refresh()
+    return serving, task_type
 
+
+def test_signed_qwen_lane_can_stage_and_authorize_a_large_artifact(tmp_path, signed_qwen):
+    serving, task_type = signed_qwen
     miner = fixed_minter("qwen-miner")
     validator = fixed_minter("qwen-validator").hotkey_ss58
     artifact_digest = "a" * 64
@@ -104,3 +114,234 @@ def test_signed_qwen_lane_can_stage_and_authorize_a_large_artifact(tmp_path, mon
     signed = bytes.fromhex(work_id.pop("signature_hex"))
     pair, _ = fixed_keypair("qwen-miner")
     assert verify_work_id_v2(pair[0], signed, content_hash=envelope["content_hash"], **work_id)
+
+
+@pytest.fixture
+def qwen_bundle(tmp_path, monkeypatch):
+    # Keep the production config and tensor names; use small tensors to run on every CI job.
+    monkeypatch.setattr(managed, "D_IN", 2)
+    monkeypatch.setattr(managed, "D_SAE", 3)
+    root = tmp_path / "bundle"
+    root.mkdir()
+
+    def write_weights(*, threshold=0.25, k=2):
+        tensors = {
+            "encoder.weight": ("F32", [3, 2], struct.pack("<6f", *([0.1] * 6))),
+            "encoder.bias": ("F32", [3], struct.pack("<3f", 0.1, 0.2, 0.3)),
+            "decoder.weight": ("F32", [2, 3], struct.pack("<6f", *([0.2] * 6))),
+            "b_dec": ("F32", [2], struct.pack("<2f", 0.3, 0.4)),
+            "threshold": ("F32", [], struct.pack("<f", threshold)),
+            "k": ("I32", [], struct.pack("<i", k)),
+        }
+        header, payload = {}, b""
+        for name, (dtype, shape, data) in tensors.items():
+            header[name] = {
+                "dtype": dtype,
+                "shape": shape,
+                "data_offsets": [len(payload), len(payload) + len(data)],
+            }
+            payload += data
+        encoded = json.dumps(header).encode()
+        (root / "sae_weights.safetensors").write_bytes(
+            struct.pack("<Q", len(encoded)) + encoded + payload
+        )
+
+    write_weights()
+    return root, write_weights
+
+
+def test_qwen_cli_checks_uploads_stages_and_observes(
+    tmp_path, signed_qwen, qwen_bundle, monkeypatch, capsys
+):
+    serving, task_type = signed_qwen
+    bundle, _ = qwen_bundle
+    selection = ["--lane", "qwen_fixture"]
+    bundle_args = [*selection, "--bundle", str(bundle)]
+    journal = str(tmp_path / "attempts.sqlite3")
+    monkeypatch.setenv("CENTRAL_API_URL", "https://example.invalid")
+    monkeypatch.setenv("AURELIUS_MINER_JOURNAL", journal)
+    monkeypatch.setattr(miner_cli, "mainnet_finalized_head", lambda: 5299)
+
+    def output():
+        return json.loads(capsys.readouterr().out)
+
+    assert miner_cli.main(["lanes"]) == 0
+    assert output()["managed_lanes"][0]["task_type"] == task_type
+    assert miner_cli.main(["artifact-config", *selection]) == 0
+    (bundle / "cfg.json").write_text(capsys.readouterr().out)
+    assert miner_cli.main(["check", *bundle_args]) == 0
+    check = output()
+    assert check["compatible"]
+    assert check["artifact_size_bytes"] == sum(path.stat().st_size for path in bundle.iterdir())
+    assert miner_cli.main(["preview", *selection]) == 0
+    window = output()
+    assert window["fanout_window"] == 53
+    assert window["head_source"] == "chain_finalized"
+    assert (window["cost_model_version"], window["work_tokens"]) == (3, 10)
+
+    wallet = mount_wallet(monkeypatch, "qwen-miner")
+    hotkey = wallet.hotkey.ss58_address
+    digest = check["artifact_sha256"]
+    ref = f"aurelius-artifact://{hotkey}/{digest}"
+
+    def uploaded(**kwargs):
+        assert kwargs["slot_id"] == QWEN_PROFILE_ID
+        assert kwargs["prepared"].digest == check["artifact_sha256"]
+        assert kwargs["prepared"].size == check["artifact_size_bytes"] + 16
+        assert kwargs["hotkey_ss58"] == hotkey
+        return {"ref": ref, "digest": digest, "status": "stored"}
+
+    monkeypatch.setattr(upload, "upload", uploaded)
+    assert (
+        upload.main(
+            [
+                *bundle_args,
+                "--url",
+                "https://example.invalid",
+                "--wallet",
+                "miner",
+                "--journal",
+                journal,
+            ]
+        )
+        == 0
+    )
+    assert output()["ref"] == ref
+
+    args = [*bundle_args, "--artifact-ref", ref, "--hotkey", hotkey]
+    assert miner_cli.main(["prepare", *args, "--stage"]) == 0
+    staged = output()
+    assert staged["identity"]["task_type"] == task_type
+    assert staged["candidate"]["config"] == {
+        "artifact_ref": ref,
+        "artifact_sha256": digest,
+        "artifact_size_bytes": check["artifact_size_bytes"],
+    }
+    assert stage.main(args) == 0  # standalone entry point is an idempotent replay
+    assert output()["attempt_id"] == staged["attempt_id"]
+    assert cli.main(["validate"]) == 0
+    assert "1/1 valid" in capsys.readouterr().out
+    assert cli.main(["ready", *selection, "--fanout-window", "53"]) == 0
+    assert output()["ready"] is True
+
+    def affordable(path):
+        if path == "/api/deposit_address":
+            return {"address": hotkey}
+        assert f"task_type={task_type}" in path
+        return {"can_afford": True}
+
+    monkeypatch.setattr("subnet.miner.commands._get", affordable)
+    assert cli.main(["balance", *selection]) == 0
+    assert "can_afford" in capsys.readouterr().out
+
+    validator = fixed_minter("qwen-validator").hotkey_ss58
+    request = {
+        "protocol_version": PROTOCOL_VERSION,
+        "validator_version": "5.0.0",
+        "validator_hotkey_ss58": validator,
+        "request_id": "b" * 64,
+        "fanout_window": 53,
+        "candidate_source": CANDIDATE_SOURCE_STAGING,
+        "task_type": task_type,
+        "schema_version": 1,
+    }
+    selected = candidate_for_request(request, schema_loader=serving.schema, hotkey=hotkey)
+    with pytest.raises(NoCandidateAvailable):
+        candidate_for_request(request, schema_loader=serving.schema, hotkey=validator)
+    envelope = fixed_minter("qwen-miner").envelope(
+        selected,
+        validator_hotkey_ss58=validator,
+        request_id=request["request_id"],
+        fanout_window=53,
+    )
+    assert envelope["content_hash"] == staged["identity"]["content_hash"]
+
+    def charge(central, identity, **kwargs):
+        assert identity == staged["identity"]
+        assert kwargs["netuid"] == 37
+        return {"charge": "recorded", "refund": "not_observed", "validators": []}
+
+    monkeypatch.setattr("subnet.miner.observation_client.observe", charge)
+    assert miner_cli.main(["status", "--accounting", "--refresh", "--netuid", "37"]) == 0
+    status = output()
+    assert status["attempts"][0]["upload"]["data"]["ref"] == ref
+    assert status["refresh"][0]["accounting"]["charge"] == "recorded"
+    assert status["refresh"][0]["public"]["status"] == "managed_lane_public_verdict_unavailable"
+
+
+@pytest.mark.parametrize("invalid", [{"threshold": -1}, {"threshold": float("nan")}, {"k": 0}])
+def test_qwen_check_rejects_invalid_scalars(signed_qwen, qwen_bundle, capsys, invalid):
+    bundle, write_weights = qwen_bundle
+    write_weights(**invalid)
+    assert miner_cli.main(["artifact-config", "--lane", "qwen_fixture"]) == 0
+    (bundle / "cfg.json").write_text(capsys.readouterr().out)
+    assert miner_cli.main(["check", "--lane", "qwen_fixture", "--bundle", str(bundle)]) == 2
+    assert json.loads(capsys.readouterr().out)["compatible"] is False
+
+
+def test_qwen_preview_refuses_pre_activation(signed_qwen, capsys):
+    assert miner_cli.main(["preview", "--lane", "qwen_fixture", "--head", "99"]) == 2
+    assert "intake is not open" in json.loads(capsys.readouterr().out)["error"]
+
+
+def test_economics_reports_active_managed_tariff(signed_qwen):
+    from pathlib import Path
+    import os
+
+    from subnet.miner.economics_client import read_economics
+
+    _, task_type = signed_qwen
+    snapshot = json.loads(Path(os.environ["AURELIUS_CONFIG_SNAPSHOT"]).read_text())
+    _, hotkey = fixed_keypair("qwen-miner")
+    _, coldkey = fixed_keypair("qwen-owner")
+    reply = {
+        "schema_version": 1,
+        "identity": {"hotkey": hotkey, "coldkey": coldkey, "netuid": 37},
+        "config_hash": snapshot["canonical_hash"],
+        "finalized_block": 105,
+        "observed_at": 1,
+        "pricing": {"status": "unpriced", "announced": None, "active": None},
+        "account": {
+            "balance": dict.fromkeys(
+                (
+                    "available_real",
+                    "available_synthetic",
+                    "deposited_lifetime",
+                    "consumed_lifetime",
+                    "synthetic_granted_lifetime",
+                    "synthetic_consumed_lifetime",
+                ),
+                0,
+            ),
+            "receipts": {
+                "real": [],
+                "synthetic": [],
+                "more_real": False,
+                "more_synthetic": False,
+                "limit_per_ledger": 25,
+            },
+        },
+        **{
+            field: {"status": "unavailable", "reason": "unsupported"}
+            for field in ("capital", "purchase_conversion", "weights")
+        },
+        "emissions": {"status": "not_observed", "reason": "unsupported"},
+    }
+    report = read_economics(
+        "https://example.invalid",
+        hotkey=hotkey,
+        netuid=37,
+        signer=lambda _: bytes(64),
+        config_pubkey=os.environ["CONFIG_SIGNING_PUBKEY"],
+        fetch=lambda url, **_: snapshot if url.endswith("/config") else reply,
+    )
+    assert report["managed_lane_tariffs"] == [
+        {
+            "lane_id": "qwen_fixture",
+            "task_type": task_type,
+            "tariff_version": "managed-sae-full-10wt-v1",
+            "cost_model_version": 3,
+            "cost_class": "gpu_sae_fullbench",
+            "work_tokens": 10,
+        }
+    ]

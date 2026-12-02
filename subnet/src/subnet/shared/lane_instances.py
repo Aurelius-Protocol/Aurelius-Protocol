@@ -163,6 +163,13 @@ def intake_open(policy: dict, block: int) -> bool:
     return policy["status"] == "active" and block >= policy["effective_from_block"]
 
 
+def instance_for_lane(entries: Mapping, lane_id: str) -> dict:
+    for policy in instances(entries).values():
+        if policy["lane_id"] == lane_id:
+            return policy
+    raise LaneInstanceRefused(f"unknown managed lane {lane_id!r}; run aurelius-sae lanes")
+
+
 def registered_submission_schema(entries: Mapping, task_type: str) -> dict | None:
     """Resolve signed instance selection to installed data, never uploaded schema/code.
 

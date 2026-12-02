@@ -29,7 +29,9 @@ text('summary',run.name+' / '+run.report.status,d);text('pre',JSON.stringify(run
 const root=document.getElementById('attempts');root.replaceChildren();
 document.getElementById('state').textContent='Read at '+new Date().toLocaleString()+'; '+data.attempts.length+' attempts';
 for(const a of data.attempts){const box=document.createElement('article');root.appendChild(box);
-text('h2',(a.identity.slot_id||a.identity.task_type)+' / epoch '+a.identity.slot_epoch+' / window '+a.identity.fanout_window,box);
+const identity=a.identity;const lane=identity.slot_id||identity.task_type;
+const epoch=identity.slot_epoch==null?'':' / epoch '+identity.slot_epoch;
+text('h2',lane+epoch+' / window '+identity.fanout_window,box);
 text('small',a.identity.content_hash,box);const facts=document.createElement('div');facts.className='facts';box.appendChild(facts);
 const last=a.events.at(-1);text('p','Last observation: '+(last?last.stage:'prepared'),facts);
 const charge=a.events.filter(e=>e.stage==='charge_observation').at(-1);

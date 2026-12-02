@@ -17,6 +17,7 @@ import time
 from .staging import data_dir
 from subnet.shared.canonicalization import content_hash
 from subnet.shared.cost_model import cost_model_version, derive_cost_class
+from subnet.shared.managed_sae_pricing import managed_task
 
 STAGES = frozenset(
     {
@@ -143,10 +144,21 @@ class AttemptJournal:
                         (identifier,),
                     )
                 ]
-                upload = db.execute(
-                    "SELECT data,observed FROM uploads WHERE hotkey=? AND slot_id=? AND digest=?",
-                    (identity["hotkey"], identity.get("slot_id"), identity.get("artifact_sha256")),
-                ).fetchone()
+                if managed_task(identity["task_type"]):
+                    upload = db.execute(
+                        "SELECT data,observed FROM uploads WHERE hotkey=? AND digest=? "
+                        "ORDER BY observed DESC LIMIT 1",
+                        (identity["hotkey"], identity.get("artifact_sha256")),
+                    ).fetchone()
+                else:
+                    upload = db.execute(
+                        "SELECT data,observed FROM uploads WHERE hotkey=? AND slot_id=? AND digest=?",
+                        (
+                            identity["hotkey"],
+                            identity.get("slot_id"),
+                            identity.get("artifact_sha256"),
+                        ),
+                    ).fetchone()
                 result.append(
                     {
                         "attempt_id": identifier,

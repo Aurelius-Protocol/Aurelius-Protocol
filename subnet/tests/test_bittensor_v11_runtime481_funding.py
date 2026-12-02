@@ -30,7 +30,7 @@ def codecs():
 
     raw = (FIXTURE / "metadata.scale").read_bytes()
     assert hashlib.sha256(raw).hexdigest() == RUNTIME_PROFILES[481][0]
-    assert bt.__version__ == "11.0.0"
+    assert bt.__version__ == "11.3.7"
     runtime = RuntimeConfigurationObject(ss58_format=42)
     runtime.update_type_registry(load_type_registry_preset(name="core"))
     metadata = runtime.create_scale_object("MetadataVersioned", data=ScaleBytes(raw))

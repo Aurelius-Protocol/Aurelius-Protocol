@@ -34,24 +34,28 @@ def main(argv: list[str] | None = None) -> int:
 
     balance = sub.add_parser("balance", help="report affordability + the deposit address")
     balance.add_argument("--hotkey", default=os.environ.get("MINER_HOTKEY_SS58"))
-    balance.add_argument("--task-type", default="synthetic")
+    balance_selector = balance.add_mutually_exclusive_group(required=True)
+    balance_selector.add_argument("--task-type")
+    balance_selector.add_argument("--lane", help="managed lane ID from aurelius-sae lanes")
 
     economics = sub.add_parser(
         "economics", help="read own balance, signed prices and recent receipts"
     )
-    economics.add_argument("--netuid", type=int, default=int(os.environ.get("NETUID", "2")))
+    economics.add_argument("--netuid", type=int, default=int(os.environ.get("NETUID", "37")))
 
     ready = sub.add_parser("ready", help="check local candidate eligibility, not funding/discovery")
-    ready.add_argument("--task-type", required=True)
+    ready_selector = ready.add_mutually_exclusive_group(required=True)
+    ready_selector.add_argument("--task-type")
+    ready_selector.add_argument("--lane", help="managed lane ID from aurelius-sae lanes")
     ready.add_argument("--fanout-window", type=int, required=True)
 
     observe = sub.add_parser(
         "observe",
         help="refresh charge/refund and validator-progress observations for recent attempts",
     )
-    observe.add_argument("--netuid", type=int, default=int(os.environ.get("NETUID", "2")))
+    observe.add_argument("--netuid", type=int, default=int(os.environ.get("NETUID", "37")))
     observe.add_argument(
-        "--central", default=os.environ.get("CENTRAL_API_URL", "http://127.0.0.1:4000")
+        "--central", default=os.environ.get("CENTRAL_API_URL", "https://central.aureliusaligned.ai")
     )
     observe.add_argument("--journal")
     observe.add_argument("--limit", type=int, default=20)
@@ -137,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     serve = sub.add_parser("serve", help="serve /v1/query (mint a fresh work_id per request)")
-    serve.add_argument("--netuid", type=int, default=int(os.environ.get("NETUID", "2")))
+    serve.add_argument("--netuid", type=int, default=int(os.environ.get("NETUID", "37")))
     serve.add_argument("--port", type=int, default=8091)
     serve.add_argument(
         "--accept-incentives", action="store_true", help="agree to INCENTIVES.md non-interactively"
@@ -264,14 +268,18 @@ def main(argv: list[str] | None = None) -> int:
             public_key = config_signing_pubkey()
         except ValueError as exc:
             parser.error(str(exc))
-        minter = minter_from_env()
-        result = read_economics(
-            os.environ.get("CENTRAL_API_URL", "http://127.0.0.1:4000"),
-            hotkey=minter.hotkey_ss58,
-            netuid=args.netuid,
-            signer=minter.sign_economics,
-            config_pubkey=public_key,
-        )
+        try:
+            minter = minter_from_env()
+            result = read_economics(
+                os.environ.get("CENTRAL_API_URL", "https://central.aureliusaligned.ai"),
+                hotkey=minter.hotkey_ss58,
+                netuid=args.netuid,
+                signer=minter.sign_economics,
+                config_pubkey=public_key,
+            )
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(json.dumps({"status": "unavailable", "reason": str(exc)}))
+            return 2
         print(json.dumps(result, indent=2))
         return 0
 
@@ -331,6 +339,16 @@ def main(argv: list[str] | None = None) -> int:
         from subnet.miner.commands import run_validate
 
         return run_validate()
+
+    if args.command in {"balance", "ready"} and args.lane:
+        from subnet.miner.config_schema import SchemaUnavailable, load_published_entries
+        from subnet.shared.lane_instances import LaneInstanceRefused, instance_for_lane
+
+        try:
+            args.task_type = instance_for_lane(load_published_entries(), args.lane)["task_type"]
+        except (SchemaUnavailable, LaneInstanceRefused) as exc:
+            print(f"[aurelius-miner] {args.command}: {exc}", file=sys.stderr)
+            return 2
 
     if args.command == "balance":
         from subnet.miner.commands import run_balance

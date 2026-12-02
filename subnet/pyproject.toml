@@ -6,13 +6,12 @@ requires-python = ">=3.11,<3.13"
 dependencies = [
     "py-sr25519-bindings>=0.2,<0.3",
     "base58>=2.1,<3",
-    "cryptography>=50.0.1,<51",
+    "cryptography>=51.0.0,<52",
     "websocket-client>=1.8,<2",
 ]
 
 [project.optional-dependencies]
-# Match the tested v5 SDK CLI closure; newer Typer removed its Exit compatibility symbol.
-bt = ["bittensor==11.0.0", "typer==0.26.8"]
+bt = ["bittensor==11.3.7", "typer==0.29.3"]
 
 [project.scripts]
 aurelius-miner = "subnet.miner.cli:main"
@@ -21,7 +20,7 @@ aurelius-sae-stage = "subnet.lanes.interp_sae.stage:main"
 aurelius-sae-upload = "subnet.lanes.interp_sae.upload:main"
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]

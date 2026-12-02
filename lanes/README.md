@@ -1,12 +1,12 @@
 # Miner lanes
 
-A lane defines a tool or artifact miners can build, the task it must perform, and the rules used
-to measure its effectiveness. SAEs are the first lane. Future probes, steering vectors, logit
-readouts or other tools need their own published evaluation contract before they can earn.
+A lane defines the artifact miners submit and the evaluation used to compare it. Run
+`aurelius-sae lanes` with the miner environment exported to read the signed lane and slot
+configuration.
 
-| Guide | Contents |
+| Competition | Guide |
 | --- | --- |
-| [Lane 1: sparse autoencoders](lane1.md) | Current model and slot, artifact requirements, training, scoring math, incumbent competition and submission commands |
-| [Incentive mechanism](../INCENTIVES.md) | Open-beta rules, reward allocation, stake-based payout, burn and work-tokens |
+| Qwen2.5 Layer-19 SAEBench | [Qwen training, export and submission](qwen25.md) |
+| Legacy OLMo during the transition | [OLMo training, export and submission](lane1.md) |
 
-For installation, wallet preparation and serving, see the [miner README](../README.md).
+[Miner setup](../README.md) · [Incentives and lane transition](../INCENTIVES.md)

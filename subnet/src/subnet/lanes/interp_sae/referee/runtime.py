@@ -58,6 +58,7 @@ _DTYPE_WIDTH = MappingProxyType(
         "BF16": 2,
         "F32": 4,
         "F64": 8,
+        "I32": 4,
     }
 )
 
@@ -80,15 +81,15 @@ class TensorField:
     dtypes: frozenset[str]
 
     def __post_init__(self) -> None:
-        if not isinstance(self.shape, tuple) or not self.shape:
-            raise ValueError("tensor shape contract must be a non-empty tuple")
+        if not isinstance(self.shape, tuple):
+            raise ValueError("tensor shape contract must be a tuple")
         for dimension in self.shape:
             if isinstance(dimension, bool) or not (
                 isinstance(dimension, int) and dimension > 0 or dimension in {"d_in", "d_sae"}
             ):
                 raise ValueError("tensor dimensions must be positive integers, d_in, or d_sae")
         if not self.dtypes or not self.dtypes.issubset(_DTYPE_WIDTH):
-            raise ValueError("tensor dtype contract must use supported floating dtypes")
+            raise ValueError("tensor dtype contract must use supported dtypes")
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +130,7 @@ class TensorInfo:
     data_start: int
     data_end: int
     data_sha256: str
+    scalar: int | float | None = None
 
 
 def inspect_safetensors(
@@ -260,7 +262,13 @@ def _inspect_safetensors_descriptor(
         if start != cursor:
             raise RuntimeFailure(LOAD_ERROR, "tensor ranges are overlapping or non-contiguous")
         data_sha256 = _scan_finite(descriptor, data_start + start, end - start, dtype)
-        infos[name] = TensorInfo(name, dtype, shape, start, end, data_sha256)
+        scalar = None
+        scalar_format = {"F32": "<f", "I32": "<i"}.get(dtype) if not shape else None
+        if scalar_format:
+            scalar = struct.unpack(
+                scalar_format, _pread_exact(descriptor, end - start, data_start + start)
+            )[0]
+        infos[name] = TensorInfo(name, dtype, shape, start, end, data_sha256, scalar)
         cursor = end
     if cursor != data_bytes:
         raise RuntimeFailure(LOAD_ERROR, "safetensors data has unclaimed trailing bytes")
@@ -285,6 +293,8 @@ def _scan_finite(descriptor: int, offset: int, size: int, dtype: str) -> str:
 
 
 def _contains_nonfinite(data: bytes, dtype: str) -> bool:
+    if dtype == "I32":
+        return False
     if dtype == "F16":
         return any((value & 0x7C00) == 0x7C00 for (value,) in struct.iter_unpack("<H", data))
     if dtype == "BF16":

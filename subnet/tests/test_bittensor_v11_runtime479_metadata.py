@@ -139,7 +139,7 @@ def test_runtime479_sn37_endpoints_match_independent_and_native_codecs(independe
     import bittensor as bt
     from bittensor._transport.codec import RuntimeCodec
 
-    assert bt.__version__ == "11.0.0"
+    assert bt.__version__ == "11.3.7"
     native = RuntimeCodec(
         (FIXTURE / "metadata.scale").read_bytes(),
         spec_version=479,
