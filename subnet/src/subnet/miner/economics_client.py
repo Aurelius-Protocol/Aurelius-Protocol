@@ -4,6 +4,8 @@ import secrets
 import time
 from .read_client import ReadUnavailable, request_json
 from subnet.shared.config_snapshot import verify_snapshot
+from subnet.shared.lane_instances import instances, intake_open
+from subnet.shared import managed_sae_pricing
 from subnet.shared.miner_economics import signed_bytes
 from subnet.shared.price_policy import validate_entries, resolve, shipped_catalog
 from subnet.shared.ss58 import ss58_decode
@@ -120,6 +122,23 @@ def read_economics(base_url, *, hotkey, netuid, signer, config_pubkey, fetch=req
                 or type(response[field]["reason"]) is not str
             ):
                 raise ValueError("unsupported economic claim")
+        lanes = instances(entries)
     except (TypeError, ValueError, KeyError) as exc:
         raise ReadUnavailable("invalid_economics") from exc
-    return response
+    if not lanes:
+        return response
+    return {
+        **response,
+        "managed_lane_tariffs": [
+            {
+                "lane_id": lane["lane_id"],
+                "task_type": task,
+                "tariff_version": managed_sae_pricing.TARIFF_VERSION,
+                "cost_model_version": managed_sae_pricing.COST_MODEL_VERSION,
+                "cost_class": managed_sae_pricing.COST_CLASS,
+                "work_tokens": managed_sae_pricing.WORK_TOKENS,
+            }
+            for task, lane in sorted(lanes.items())
+            if intake_open(lane, response["finalized_block"])
+        ],
+    }

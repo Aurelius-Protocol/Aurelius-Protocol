@@ -1,24 +1,24 @@
-# Lane 1 — sparse autoencoder competition
+# Legacy OLMo sparse autoencoder competition
 
 **Task type:** `interp_sae`. Build an SAE that represents a language model's internal activations
 with sparse, useful features while preserving its predictive behavior. Submit the trained weights
 and metadata, not a training service or executable model plugin. A candidate earns by winning
 the slot's scientific competition and remaining eligible under the payout policy.
 
-SAEs are Aurelius's first tool lane. The miner can serve other published task types as additional
-lanes become available. For setup, see the [miner README](../README.md); for WT charges, reward
-allocation and stake-based payouts, see [INCENTIVES.md](../INCENTIVES.md).
+This page covers OLMo only. For the active successor competition, follow the
+[Qwen2.5 Layer-19 SAEBench guide](qwen25.md). OLMo closes to new paid intake when its
+[14-day transition](../INCENTIVES.md#lane-budgets) ends. For setup, see the [miner README](../README.md).
 
 ## Current competition and model
 
 The values below describe [public config](https://central.aureliusaligned.ai/api/config)
-**version 24**, retrieved on **2026-10-11**. The miner authenticates the current snapshot with
+**version 70**, verified on **2026-12-02**. The miner authenticates the current snapshot with
 the public verification key included in its release before preparing a submission.
 
 | Parameter | Current subnet 37 slot |
 | --- | --- |
 | Slot ID | `olmo2-7b-l16-sn37-proof` |
-| Status | `enabled` |
+| Signed slot status | `enabled` during the transition |
 | Base model | [`allenai/OLMo-2-1124-7B`](https://huggingface.co/allenai/OLMo-2-1124-7B) — the base model, not an Instruct/SFT variant |
 | Model revision | `7df9a82518afdecae4e8c026b27adccc8c1f0032` |
 | Activation site | TransformerLens `blocks.16.hook_resid_post` — residual stream after block 16, indexed from zero |
@@ -35,7 +35,7 @@ the public verification key included in its release before preparing a submissio
 | Subtract decoder bias before encoding | `apply_b_dec_to_input = false` |
 | TopK activation rescaling | `rescale_acts_by_decoder_norm = true` |
 | Published training conventions | Prepend BOS, exclude special tokens, sequence-position slice `[null]` |
-| Bundle byte limit | 2,147,483,648 bytes (2 GiB); config JSON is separately limited to 64 KiB |
+| Bundle byte limit | 1,610,612,736 bytes (1.5 GiB) at ingress, including 16 framing bytes. The signed evaluator cap is 2 GiB and config JSON is limited to 64 KiB. |
 | Competition phase / tiebreak | `throne_only` / `incumbent_holds` |
 | Scientific parameter provenance | `operator_accepted`; not a claim of completed empirical calibration |
 
@@ -252,9 +252,9 @@ challenger wins. Title retention does not renew paid payout eligibility.
 
 The current `throne_only` phase gives a positive lane score only to the eligible rank-1 champion;
 lower ranks have no reward share. A candidate can be evaluated successfully and still earn zero.
-Payout then follows [the incentive mechanism](../INCENTIVES.md#how-rewards-are-decided),
+Payout then follows [the lane budget](../INCENTIVES.md#lane-budgets),
 including freshness, ownership, charge evidence, burn and the
-[stake multiplier](../INCENTIVES.md#how-stake-affects-your-reward).
+[stake multiplier](../INCENTIVES.md#stake-multipliers).
 
 ## How to train a compatible SAE
 
@@ -481,18 +481,15 @@ The end is exclusive. `preview` reports the eligible epoch, open/close blocks an
 window is upcoming, open or expired. The seed is finalized after the commitment closes. Refresh
 `HEAD` before preparation; do not substitute a wall-clock timestamp.
 
-**Current schedule compatibility:** config 24 publishes `C = 100` and `W = 100`, while this
-ported miner's preview requires `C >= 2*W`. That combination currently refuses with
-`invalid signed cadence`. Obtain a compatible operator-published schedule or an approved miner
-update before using `preview`/`prepare`; do not alter authenticated policy locally to bypass it.
-The model and scientific requirements above do not resolve this schedule mismatch.
+Config v70 uses a 100-block cadence and a 100-block window. The preview reads both
+values from signed config and reports the exact eligible window.
 
 When schedule preview succeeds, upload with your hotkey:
 
 ```sh
 aurelius-sae-upload --bundle "$BUNDLE" --slot-id "$SLOT_ID" \
   --url https://artifacts.aureliusaligned.ai --wallet "$AURELIUS_BT_WALLET" \
-  --bittensor-wallet --journal "$AURELIUS_MINER_JOURNAL" --progress
+  --journal "$AURELIUS_MINER_JOURNAL" --progress
 ```
 
 Save the returned `ref` as `ARTIFACT_REF` and the previewed epoch as `SLOT_EPOCH`. Set
@@ -532,6 +529,6 @@ Pending, unavailable or an infrastructure error is not a pass. Keep the attempt 
 artifact files across restarts. A past crown retains the title but is not a perpetual reward entitlement. Current result
 freshness is 3,600 blocks; a conditional, bounded 48-hour payout grace does not create a new
 paid result. Renewing normal eligibility requires another paid evaluation, currently 10 WT.
-See [automatic renewal and its WT cap](../README.md#optional-automatic-winner-renewal).
+See [automatic renewal and its WT cap](../README.md#optional-olmo-winner-renewal).
 
 Return to [lane guides](README.md), [incentives](../INCENTIVES.md) or [miner setup](../README.md).

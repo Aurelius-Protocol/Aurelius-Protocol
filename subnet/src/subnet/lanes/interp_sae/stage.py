@@ -551,17 +551,41 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--hotkey",
         help=(
-            "expected miner SS58 hotkey; when set, an aurelius-artifact:// --artifact-ref "
-            "must name exactly this hotkey (equality only)"
+            "miner SS58 hotkey, required for managed lanes; the artifact locator must "
+            "belong to this hotkey"
         ),
     )
-    parser.add_argument("--slot-id", required=True)
-    parser.add_argument("--slot-epoch", required=True, type=int)
-    parser.add_argument("--sparsity-target", required=True)
+    selection = parser.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--slot-id", help="legacy SAE slot ID")
+    selection.add_argument("--lane", help="managed lane ID from aurelius-sae lanes")
+    parser.add_argument("--slot-epoch", type=int)
+    parser.add_argument("--sparsity-target")
+    parser.add_argument(
+        "--head", type=int, help="optional finalized block height for a managed lane"
+    )
+    parser.add_argument("--fanout-window", type=int, help="managed fanout window (default: next)")
     parser.add_argument("--pool")
+    parser.add_argument("--journal", help="managed attempt journal path")
     args = parser.parse_args(argv)
     try:
         entries = load_published_entries()
+        if args.lane:
+            if not args.hotkey:
+                parser.error("--hotkey is required for managed lanes")
+            from subnet.shared.lane_instances import instance_for_lane
+            from .managed import require_qwen
+            from .miner_cli import managed_report
+
+            args.command, args.stage = "prepare", True
+            report = managed_report(
+                args, require_qwen(instance_for_lane(entries, args.lane)), entries
+            )
+            print(json.dumps(report, indent=2, sort_keys=True, allow_nan=False))
+            return 2 if report.get("compatible") is False else 0
+        if args.slot_epoch is None or args.sparsity_target is None:
+            parser.error("legacy slots require --slot-epoch and --sparsity-target")
+        if any(arg is not None for arg in (args.head, args.fanout_window, args.journal)):
+            parser.error("--head, --fanout-window and --journal select managed staging options")
         policy = selectable_slot_policy(entries, args.slot_id)
         candidate = stage_candidate(
             args.bundle,
@@ -574,7 +598,7 @@ def main(argv: list[str] | None = None) -> int:
             ref_hotkey=args.hotkey,
             pool=StagingPool(args.pool) if args.pool else None,
         )
-    except (OSError, SchemaUnavailable, StageError, ValueError) as exc:
+    except (OSError, SchemaUnavailable, KeyError, RuntimeError, ValueError) as exc:
         parser.error(str(exc))
     print(
         json.dumps(

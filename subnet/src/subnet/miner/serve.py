@@ -716,7 +716,9 @@ def make_server(
     if serving_config is not None:
 
         def candidate_resolver(request):
-            return candidate_for_request(request, schema_loader=serving_config.schema)
+            return candidate_for_request(
+                request, schema_loader=serving_config.schema, hotkey=minter.hotkey_ss58
+            )
 
         original_status = status
 

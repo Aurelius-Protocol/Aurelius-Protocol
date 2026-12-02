@@ -22,7 +22,7 @@ from importlib import import_module
 from pathlib import Path
 from urllib.parse import urlsplit
 
-BITTENSOR_SDK_VERSION = "11.0.0"
+BITTENSOR_SDK_VERSION = "11.3.7"
 
 
 BITTENSOR_V11_CALLABLE_SURFACES = (

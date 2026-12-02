@@ -24,6 +24,7 @@ from copy import deepcopy
 from urllib.parse import urlsplit
 
 from subnet.miner.trust import config_signing_pubkey
+from subnet.shared.artifact_ingress_ref import parse_aurelius_artifact_ref
 from subnet.shared.config_snapshot import SnapshotInvalid, verify_snapshot
 from subnet.shared.canonicalization import parse_canonical_json
 from subnet.shared.lane_instances import (
@@ -31,6 +32,7 @@ from subnet.shared.lane_instances import (
     instances,
     registered_submission_schema,
 )
+from subnet.shared.managed_sae_pricing import managed_task
 
 _TYPES = {
     "string": str,
@@ -395,6 +397,21 @@ def validate_config(config: dict, schema: dict) -> list[str]:
         elif any(rule in spec for rule in ("minLength", "maxLength", "pattern")):
             errors.append(f"schema: field {key!r} string rules require string type")
     return errors
+
+
+def validate_submission_config(task_type, config, schema, *, hotkey=None):
+    errors = validate_config(config, schema)
+    if errors or not managed_task(task_type):
+        return errors
+    try:
+        ref = parse_aurelius_artifact_ref(config["artifact_ref"])
+        if ref.digest != config["artifact_sha256"]:
+            return ["artifact_ref: locator digest differs from artifact_sha256"]
+        if hotkey is not None and ref.hotkey != hotkey:
+            return ["artifact_ref: locator does not belong to the serving hotkey"]
+    except (KeyError, ValueError) as exc:
+        return [f"artifact_ref: {exc}"]
+    return []
 
 
 def _json_equal(left, right) -> bool:

@@ -1,17 +1,15 @@
 # Aurelius Protocol — subnet 37 miner
 
 Aurelius is Bittensor subnet **37**. Miners build tools that help explain and work with language
-models, submit them for evaluation, and compete for rewards based on their usefulness. Each tool
-type has its own **lane** with its own evaluation rules. Sparse autoencoders (SAEs) are the first
-lane; probes, steering vectors and other tools can follow as their rules are published.
+models, submit them for evaluation, and compete for rewards. The current SAE competitions are
+Qwen2.5 Layer-19 SAEBench and the legacy OLMo lane during its transition.
 
 This repository contains the miner, the SAE submission tools and the shared protocol they need.
 
-- **Incentives are in open beta** and change frequently. Rewards depend on winning your lane's
-  evaluation, scaled by the subnet 37 alpha you hold. Read [INCENTIVES.md](INCENTIVES.md) before
-  you start; the miner asks you to confirm you have.
-- **Lane guides:** competition rules, training and submission live in the
-  [lanes folder](lanes/README.md). Start with [Lane 1: SAEs](lanes/lane1.md).
+- Read the [incentives](INCENTIVES.md) before starting. Each lane has its own scoring and
+  payout rules.
+- Start with the [Qwen2.5 guide](lanes/qwen25.md) for a new submission. The
+  [legacy OLMo guide](lanes/lane1.md) applies during the transition.
 
 ## What you need
 
@@ -19,7 +17,7 @@ This repository contains the miner, the SAE submission tools and the shared prot
 - A publicly reachable IPv4 address and persistent disk
 - A Bittensor wallet with a hotkey **registered on subnet 37**, and TAO for fees
 - Subnet 37 alpha for evaluation fees (1 WT per alpha; one SAE evaluation costs 10 WT)
-- A trained SAE bundle. Serving and checks run on CPU; training needs your own GPU compute.
+- A trained SAE bundle and disk space for its export. Serving and checks run on CPU.
 
 ## 1. Install
 
@@ -31,10 +29,17 @@ uv sync --all-packages --extra bt --no-dev --frozen --python 3.12
 source .venv/bin/activate
 ```
 
+The frozen [lockfile](uv.lock) pins the miner's complete dependency set. The `bt` extra installs
+Bittensor SDK and `btcli` **11.3.7**, Bittensor Core **0.1.14** and Typer **0.29.3**. The
+runtime uses cryptography **51.0.0**, py-sr25519-bindings **0.2.4**, base58 **2.1.1** and
+websocket-client **1.9.2**. CI uses uv **0.13.12** on Python 3.11 and 3.12. Training dependencies
+are separate, and the [lane guides](lanes/README.md) document evaluator compatibility.
+
 ## 2. Prepare your wallet
 
 The serving machine needs only your hotkey, never your private coldkey. If you don't have a
 registered hotkey yet, follow the [Bittensor mining guide](https://www.bittensor.com/docs/guides/mining).
+The miner uses standard SR25519 hotkeys for work authorization and validator requests.
 
 On your wallet machine, create a hotkey-only copy of the wallet:
 
@@ -80,8 +85,8 @@ curl --fail http://127.0.0.1:8092/health                 # on the miner
 curl --fail http://YOUR_PUBLIC_IPV4:8091/health          # from another machine
 ```
 
-Expect HTTP 200, `status: "ok"` and your hotkey. Until you stage a candidate, the miner serves an
-idle response; a healthy miner alone earns nothing.
+Expect HTTP 200, `status: "ok"` and your hotkey. A candidate must be staged for the task and
+window requested by the validator.
 
 ## 4. Fund evaluations
 
@@ -109,32 +114,29 @@ payout multiplier. See [INCENTIVES.md](INCENTIVES.md#work-tokens).
 
 ### Gamma funding
 
-`fund --method gamma` is a second way to pay: with **gamma**, a balance the chain holds on the
-subnet, through one `spend_gamma` call signed by your funding coldkey. It is **not open yet**.
-Until it opens, the command reports what is missing and `--prepare` refuses. `--mint-setup`
-does not wait for the server: do not mint before funding opens. It needs a separate gamma API
-hotkey and a deposit whose spender is your funding coldkey. Read
-[Gamma funding](docs/gamma-funding.md) before you use it.
+Gamma funding is unavailable on mainnet runtime 497. Use the native-alpha funding path above.
+The [gamma funding guide](docs/gamma-funding.md) documents the retained commands and their
+runtime and server requirements.
 
 ## 5. Build and submit
 
-Follow [Lane 1](lanes/lane1.md) to train a compatible SAE, check the bundle, upload it and stage
-it for the next window. No pretrained bundle is included. **Uploading alone is not submitting:**
-the evaluator pulls your staged candidate, and the WT charge commits it to the epoch.
-
-After the epoch closes, check your result and charges:
+Use [Qwen2.5 Layer-19 SAEBench](lanes/qwen25.md) to train and export the bundle, check it, upload
+it, and stage it. Export the same environment used by `serve` in the shell you use for
+submission commands.
 
 ```sh
-aurelius-sae status --refresh --accounting --netuid 37
+aurelius-sae lanes
+aurelius-sae preview --lane qwen25_saebench_l19_v1
 ```
 
-This shows your verdict and its explanation, measured scores, your ladder rank, and whether a
-charge or refund was recorded.
+The Qwen guide shows how to find the exact attempt and check charge or refund status. A validator
+must pull the staged candidate and Central must accept its charge. OLMo uses a separate
+[submission and result workflow](lanes/lane1.md#prepare-upload-and-commit).
 
-## Optional automatic winner renewal
+## Optional OLMo winner renewal
 
-The standard miner does not renew just because it is online or has WT. You can opt in to
-`aurelius-sae renew` below. Keep `aurelius-miner serve` running separately.
+This helper applies to the legacy OLMo competition during its transition. Stop it before
+[OLMo intake closes](INCENTIVES.md#lane-budgets). Keep `aurelius-miner serve` running separately.
 
 **Holding the incumbent title is free:** empty epochs retain it until a challenger wins under
 the comparison rules. Reference comparisons do not charge the incumbent. **Earning rewards
@@ -217,13 +219,12 @@ as shown above.
 
 ### Leave as supplied
 
-`NETUID`, `CENTRAL_API_URL`, `CHAIN_ID`, `AURELIUS_AXON_EXPECTED_CHAIN_NAME`,
+`NETUID`, `CENTRAL_API_URL`, `AURELIUS_CHAIN`, `CHAIN_ID`, `AURELIUS_AXON_EXPECTED_CHAIN_NAME`,
 `AURELIUS_AXON_EXPECTED_GENESIS_HASH`, `AURELIUS_REQUIRE_HOTKEY_ONLY_WALLET` and
 `AURELIUS_MINER_HTTP_PORT`.
 
 `AURELIUS_RUNTIME_SPEC_PIN` (`497`) and `AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN` (`2`) must
-match the chain.
-After a chain upgrade, update this repository and its pins together; the miner refuses a mismatch.
+match the [finalized chain runtime](lanes/lane1.md#read-the-finalized-chain-head). After a chain upgrade, update this repository and its pins together; the miner refuses a mismatch.
 
 ### Optional
 
@@ -245,17 +246,20 @@ Run `aurelius-miner <command> --help` for all options.
 | --- | --- |
 | `serve` | Publish your endpoint and serve staged candidates. |
 | `fund --alpha N ...` | Buy WT with alpha (preview by default; `--execute` to send). |
-| `fund --method gamma ...` | Check, prepare, submit or observe a gamma purchase (not open yet). |
-| `economics --netuid 37` | Your WT balance, prices and recent receipts. |
-| `validate` | Check staged candidates against the published schema. |
-| `ready --task-type interp_sae --fanout-window ID` | Check a staged candidate is eligible for a window. |
+| `fund --method gamma ...` | Gamma funding tools. Current mainnet runtime is outside their reviewed profile. |
+| `economics --netuid 37` | Your shared WT balance, published price policy, active managed tariffs and recent receipts. |
+| `balance --lane qwen25_saebench_l19_v1` | Check whether your account can afford a Qwen evaluation. Use `--task-type interp_sae` for legacy OLMo. |
+| `validate` | Check staged candidates against the selected schemas. |
+| `ready --lane qwen25_saebench_l19_v1 --fanout-window ID` | Check local eligibility for a Qwen window. Use `--task-type interp_sae` for OLMo. |
 | `pool list` / `pool enable ID` / `pool disable ID` | Manage staged candidates. |
 | `status` | Print your local submission journal. |
 | `observe --netuid 37` | Refresh charge and refund observations. |
 | `dashboard --port 8093` | Local read-only dashboard of your submissions. |
 
-The SAE commands (`aurelius-sae check`, `preview`, `prepare`, `status`, `aurelius-sae-upload`
-and `aurelius-sae-stage`) are documented in [Lane 1](lanes/lane1.md).
+`aurelius-sae lanes` lists signed lane IDs, task types and legacy slots. Use `--lane` with
+`artifact-config`, `check`, `preview`, `prepare`, `aurelius-sae-upload` and
+`aurelius-sae-stage` for Qwen. The OLMo equivalents use `--slot-id`. Both competitions share
+the local journal and `aurelius-sae status --accounting`.
 
 ## Troubleshooting
 
@@ -265,9 +269,9 @@ and `aurelius-sae-stage`) are documented in [Lane 1](lanes/lane1.md).
 | Wallet rejected at startup | Wallet layout and names, `0700`/`0600` permissions, and no private coldkey on the server. |
 | Runtime pin mismatch | The chain was upgraded. Update this repository and the pins in `.env`. |
 | Incentive terms not accepted | Run `serve` in a terminal and answer `y`, or set `AURELIUS_ACCEPT_INCENTIVES=yes`. |
-| `/health` unreachable | Bind port, advertised IP/port, firewall/NAT and startup logs. HTTP 503 means startup checks failed. |
+| `/health` unreachable | Check the bind port, advertised IP and port, firewall or NAT, and miner logs. HTTP 503 means the miner cannot confirm readiness. |
 | Config signature error | Don't set `CONFIG_SIGNING_PUBKEY`; check you can reach `CENTRAL_API_URL`. |
 | `fund` refuses or balance is unknown | Check the preview output and your receipts; don't send funds to an address the command hasn't confirmed. |
-| Miner healthy but no submissions | `pool list`, `validate`, the previewed window and `ready --fanout-window ID`. Uploading alone does not submit. |
+| Miner healthy but no submissions | `pool list`, `validate`, the previewed window and `ready` with your lane and exact window. Uploading alone does not submit. |
 
 Code and documentation are governed by [LICENSE](LICENSE).

@@ -70,6 +70,7 @@ def candidate_for_request(
     *,
     pool: StagingPool | None = None,
     schema_loader: Callable[[str], dict] = config_schema.load_published_schema,
+    hotkey: str | None = None,
 ) -> dict:
     """Resolve the exact task that ``WorkIdMinter`` may sign for this request.
 
@@ -143,7 +144,9 @@ def candidate_for_request(
             task_type=task_type,
             schema_version=schema_version,
             fanout_window=fanout_window,
-            validate=lambda config: config_schema.validate_config(config, schema),
+            validate=lambda config: config_schema.validate_submission_config(
+                task_type, config, schema, hotkey=hotkey
+            ),
             require_window_scoped=True,
         )
     except (OSError, ValueError) as e:

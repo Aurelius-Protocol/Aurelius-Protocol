@@ -1,10 +1,10 @@
 # Gamma funding
 
-**Status: not open.** Subnet 37 does not accept gamma funding yet. The commands are in the
-miner so that nothing changes for you when it opens. Until then, `fund --method gamma` reports
-what is missing, and `--prepare` refuses with the server's reason. `--mint-setup` is the
-exception: it asks the chain, not the server, and can mint as soon as the chain allows. Do not
-mint before funding opens.
+**Status as of December 2, 2026.** Gamma funding is unavailable on subnet 37. Mainnet
+is on runtime 497 with transaction version 2, and the gamma client admits only runtime 490
+with transaction version 1. Use [native-alpha funding](../README.md#4-fund-evaluations) to
+buy WT today. The instructions below describe the retained gamma commands for a compatible
+runtime and enabled server.
 
 ## What it is
 
@@ -27,7 +27,7 @@ Buying WT does not improve your score. See [INCENTIVES.md](../INCENTIVES.md#work
 
 To buy WT with gamma:
 
-- **The chain** runs a runtime the miner has reviewed (today 490). Another runtime refuses.
+- **The chain** runs the reviewed gamma runtime 490 at transaction version 1.
 - **The server** offers gamma funding and publishes a signed purchase policy. Its packs are the
   only amounts you can buy.
 - **A separate gamma API hotkey** holds your gamma deposit. It must differ from your registered
@@ -54,8 +54,8 @@ No wallet is loaded and nothing is signed.
 aurelius-miner fund --method gamma
 ```
 
-This reports the chain identity, whether the server offers gamma funding and why not, the
-policy with its packs, and whether minting is possible.
+On the reviewed runtime, this reports chain identity, funding availability, the policy and its
+packs, and mint readiness. Runtime 497 returns an unreviewed gamma chain identity refusal.
 
 Add your gamma API hotkey to check your own deposit and account, and a pack to check it against
 that pack's price:

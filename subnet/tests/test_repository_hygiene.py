@@ -155,6 +155,7 @@ def test_each_allowance_still_names_what_it_excuses():
         "docs/gamma-funding.md",
         "lanes/README.md",
         "lanes/lane1.md",
+        "lanes/qwen25.md",
         ".env.example",
     ],
 )

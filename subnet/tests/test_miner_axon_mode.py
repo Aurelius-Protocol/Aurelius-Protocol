@@ -1807,7 +1807,10 @@ def test_btauth_authorizer_verifies_before_permit_and_reuses_one_nonce_store():
     registered = RegisteredSet()
     nonce_store = object()
     authorize = make_btauth_authorizer(
-        SimpleNamespace(http_auth=Auth), wallet, registered, nonce_store=nonce_store
+        SimpleNamespace(http_auth=Auth, CRYPTO_SR25519=1),
+        wallet,
+        registered,
+        nonce_store=nonce_store,
     )
     with pytest.raises(QueryAuthorizationError, match="unavailable") as unavailable:
         authorize({"X-Bittensor-Hotkey": "5Validator"}, b"{}", method="POST", path="/v1/query")
@@ -1831,6 +1834,24 @@ def test_btauth_authorizer_verifies_before_permit_and_reuses_one_nonce_store():
     assert seen[0][2]["nonce_store"] is nonce_store
 
 
+def test_btauth_authorizer_accepts_permitted_sr25519_sender_with_real_sdk():
+    import bittensor as bt
+    from bittensor.sp_core import Keypair
+
+    validator = Keypair.create_from_mnemonic(Keypair.generate_mnemonic(12), bt.CRYPTO_SR25519)
+    receiver = fixed_minter("miner-hotkey").hotkey_ss58
+    registered = RegisteredSet()
+    registered.hotkeys = frozenset({validator.ss58_address})
+    authorize = make_btauth_authorizer(
+        bt, SimpleNamespace(hotkey=SimpleNamespace(ss58_address=receiver)), registered
+    )
+    body = b"{}"
+    request = {"method": "POST", "path": "/v1/query"}
+    headers = bt.http_auth.sign(validator, body=body, receiver_ss58=receiver, **request)
+
+    assert authorize(headers, body, **request) == validator.ss58_address
+
+
 def test_btauth_declared_sender_is_only_a_prefilter_and_verified_caller_is_rechecked():
     calls = []
 
@@ -1850,7 +1871,7 @@ def test_btauth_declared_sender_is_only_a_prefilter_and_verified_caller_is_reche
     registered = RegisteredSet()
     registered.hotkeys = frozenset({"5Validator", "5DifferentValidator"})
     authorize = make_btauth_authorizer(
-        SimpleNamespace(http_auth=Auth),
+        SimpleNamespace(http_auth=Auth, CRYPTO_SR25519=1),
         SimpleNamespace(hotkey=SimpleNamespace(ss58_address="5Miner")),
         registered,
     )
@@ -1887,7 +1908,7 @@ def test_btauth_caller_is_rechecked_against_latest_permit_set_after_nonce_commit
             return SimpleNamespace(hotkey_ss58="5Validator")
 
     authorize = make_btauth_authorizer(
-        SimpleNamespace(http_auth=Auth),
+        SimpleNamespace(http_auth=Auth, CRYPTO_SR25519=1),
         SimpleNamespace(hotkey=SimpleNamespace(ss58_address="5Miner")),
         registered,
     )
@@ -1923,7 +1944,7 @@ def test_btauth_sender_header_rejects_duplicates_and_invalid_shape_before_verify
     registered = RegisteredSet()
     registered.hotkeys = frozenset({"5Validator", "5Other"})
     authorize = make_btauth_authorizer(
-        SimpleNamespace(http_auth=Auth),
+        SimpleNamespace(http_auth=Auth, CRYPTO_SR25519=1),
         SimpleNamespace(hotkey=SimpleNamespace(ss58_address="5Miner")),
         registered,
     )
