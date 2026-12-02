@@ -303,6 +303,14 @@ class WorkIdMinter:
             raise ValueError("gamma funding auth signature domain required")
         return self._signer(message)
 
+    def sign_gamma_hotkey_auth(self, message: bytes) -> bytes:
+        """Authorize a runtime 497 Gamma quote or own purchase status."""
+        from subnet.miner.gamma_hotkey_funding import AUTH_DOMAIN
+
+        if not message.startswith(AUTH_DOMAIN + b"\x00"):
+            raise ValueError("Gamma hotkey funding auth signature domain required")
+        return self._signer(message)
+
     def _next_nonce(self) -> str:
         return secrets.token_hex(32)
 

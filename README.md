@@ -114,9 +114,9 @@ payout multiplier. See [INCENTIVES.md](INCENTIVES.md#work-tokens).
 
 ### Gamma funding
 
-Gamma funding is unavailable on mainnet runtime 497. Use the native-alpha funding path above.
-The [gamma funding guide](docs/gamma-funding.md) documents the retained commands and their
-runtime and server requirements.
+Run `aurelius-miner fund --method gamma` to check current availability. Gamma purchases
+require a registered Aurelius service and a signed Central purchase policy. Use the native-alpha
+funding path above when Gamma is unavailable. See the [Gamma funding guide](docs/gamma-funding.md).
 
 ## 5. Build and submit
 
@@ -246,7 +246,7 @@ Run `aurelius-miner <command> --help` for all options.
 | --- | --- |
 | `serve` | Publish your endpoint and serve staged candidates. |
 | `fund --alpha N ...` | Buy WT with alpha (preview by default; `--execute` to send). |
-| `fund --method gamma ...` | Gamma funding tools. Current mainnet runtime is outside their reviewed profile. |
+| `fund --method gamma ...` | Check availability, prepare a Gamma spend, submit it once, and verify the signed WT receipt. |
 | `economics --netuid 37` | Your shared WT balance, published price policy, active managed tariffs and recent receipts. |
 | `balance --lane qwen25_saebench_l19_v1` | Check whether your account can afford a Qwen evaluation. Use `--task-type interp_sae` for legacy OLMo. |
 | `validate` | Check staged candidates against the selected schemas. |

@@ -200,6 +200,7 @@ def main(argv: list[str] | None = None) -> int:
                     mint_min_out=args.mint_min_gamma_out,
                     mint_cap=args.mint_daily_cap,
                     confirm_mint=args.confirm_mint_burns_tao,
+                    hotkey_name=args.hotkey_name,
                 )
             except (GammaRefused, FundingRefused, ReadUnavailable, TermsNotAccepted) as exc:
                 print(json.dumps({"status": "refused", "reason": str(exc)}))
