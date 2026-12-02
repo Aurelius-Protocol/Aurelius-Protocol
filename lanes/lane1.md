@@ -252,9 +252,9 @@ challenger wins. Title retention does not renew paid payout eligibility.
 
 The current `throne_only` phase gives a positive lane score only to the eligible rank-1 champion;
 lower ranks have no reward share. A candidate can be evaluated successfully and still earn zero.
-Payout then follows [the incentive mechanism](../INCENTIVES.md#how-rewards-are-decided),
+Payout then follows [the lane budget](../INCENTIVES.md#lane-budgets),
 including freshness, ownership, charge evidence, burn and the
-[stake multiplier](../INCENTIVES.md#how-stake-affects-your-reward).
+[stake multiplier](../INCENTIVES.md#stake-multipliers).
 
 ## How to train a compatible SAE
 
