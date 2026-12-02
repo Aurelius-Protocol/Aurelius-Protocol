@@ -284,11 +284,13 @@ def test_qwen_preview_refuses_pre_activation(signed_qwen, capsys):
     assert "intake is not open" in json.loads(capsys.readouterr().out)["error"]
 
 
-def test_economics_reports_active_managed_tariff(signed_qwen):
+@pytest.mark.parametrize("weight_status", [None, "reported", "stale", "unavailable", "foreign"])
+def test_economics_reports_active_managed_tariff(signed_qwen, weight_status):
     from pathlib import Path
     import os
 
     from subnet.miner.economics_client import read_economics
+    from subnet.miner.read_client import ReadUnavailable
 
     _, task_type = signed_qwen
     snapshot = json.loads(Path(os.environ["AURELIUS_CONFIG_SNAPSHOT"]).read_text())
@@ -327,14 +329,44 @@ def test_economics_reports_active_managed_tariff(signed_qwen):
         },
         "emissions": {"status": "not_observed", "reason": "unsupported"},
     }
-    report = read_economics(
-        "https://example.invalid",
-        hotkey=hotkey,
-        netuid=37,
-        signer=lambda _: bytes(64),
-        config_pubkey=os.environ["CONFIG_SIGNING_PUBKEY"],
-        fetch=lambda url, **_: snapshot if url.endswith("/config") else reply,
-    )
+    if weight_status is not None:
+        _, validator = fixed_keypair("qwen-validator")
+        status = "reported" if weight_status == "foreign" else weight_status
+        reply["weights"] = {
+            "status": status,
+            "model": "owner_conviction",
+            "reports": [
+                {
+                    "status": status,
+                    "stale": status == "stale",
+                    "as_of_block": 100,
+                    "valid_until_block": 100 if status == "stale" else 110,
+                    "lanes": [task_type],
+                    "owner_hotkey": hotkey,
+                    "period_digest": "a" * 64,
+                    "refusal": None,
+                    "standing": {"coldkey": validator if weight_status == "foreign" else coldkey},
+                    "validator": validator,
+                }
+            ],
+        }
+
+    def read():
+        return read_economics(
+            "https://example.invalid",
+            hotkey=hotkey,
+            netuid=37,
+            signer=lambda _: bytes(64),
+            config_pubkey=os.environ["CONFIG_SIGNING_PUBKEY"],
+            fetch=lambda url, **_: snapshot if url.endswith("/config") else reply,
+        )
+
+    if weight_status == "foreign":
+        with pytest.raises(ReadUnavailable, match="invalid_economics"):
+            read()
+        return
+    report = read()
+    assert report["weights"] == reply["weights"]
     assert report["managed_lane_tariffs"] == [
         {
             "lane_id": "qwen_fixture",
