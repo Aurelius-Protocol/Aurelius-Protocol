@@ -86,8 +86,9 @@ explicit WT budget. Stop it before the transition ends.
 - The ledger charges a logical candidate once per fanout window. A different candidate
   or a submission in a later window can trigger a new charge. Scientific losses still
   spend WT. Infrastructure failures may be refunded. The ledger records the actual refund.
-- Gamma funding is unavailable on the current mainnet runtime. Native-alpha funding is
-  the available path. See [Gamma funding](docs/gamma-funding.md) for the command matrix.
+- Gamma purchases require an active signed purchase policy and a registered on-chain
+  Aurelius service. Check availability and pack prices with `aurelius-miner fund --method gamma`.
+  See [Gamma funding](docs/gamma-funding.md) for the current workflow.
 
 ```sh
 aurelius-miner economics --netuid 37

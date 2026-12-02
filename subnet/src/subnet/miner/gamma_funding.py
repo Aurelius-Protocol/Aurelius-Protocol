@@ -2191,15 +2191,47 @@ def run(
     mint_min_out: str | None = None,
     mint_cap: str | None = None,
     confirm_mint: bool = False,
+    hotkey_name: str = "default",
 ) -> dict:
-    """Wire the CLI action to transports; reads stay wallet-free, execute never loads a wallet."""
+    """Select the reviewed chain protocol or resume a retained purchase."""
+    from subnet.miner import gamma_hotkey_funding
     from subnet.miner.serve import minter_from_env
 
-    minter = minter_from_env()
     rpc = FinalizedRpc(endpoint)
     chain = GammaChain(rpc)
     try:
+        journal = (
+            gamma_hotkey_funding.HotkeyGammaJournal(directory)
+            if directory and action != "check"
+            else None
+        )
+        point = rpc.snapshot()
+        retained_hotkey = journal is not None and journal.read("hotkey_request") is not None
+        retained_legacy = (
+            journal is not None
+            and action in {"execute", "status"}
+            and journal.read("prepared") is not None
+        )
+        if retained_hotkey or (
+            point.runtime_spec_version == gamma_hotkey_funding.SPEC_VERSION and not retained_legacy
+        ):
+            return gamma_hotkey_funding.run(
+                action=action,
+                base_url=base_url,
+                endpoint=endpoint,
+                rpc=rpc,
+                journal=journal,
+                pack=pack,
+                gamma_hotkey=gamma_hotkey,
+                intent=intent,
+                era_period=era_period,
+                wallet_path=wallet_path,
+                wallet_name=wallet_name,
+                hotkey_name=hotkey_name,
+                execute_requested=execute,
+            )
         if action in {"check", "status"}:
+            minter = minter_from_env()
             terms = read_gamma_terms(
                 base_url,
                 hotkey=minter.hotkey_ss58,
@@ -2252,6 +2284,7 @@ def run(
                 era_period=era_period,
             )
         require(pack is not None, "gamma prepare requires --pack")
+        minter = minter_from_env()
         fetch = _default_fetch()
         terms = read_gamma_terms(
             base_url,
