@@ -59,8 +59,9 @@ aurelius-miner balance --lane "$LANE"
 
 `check` validates the bundle, model metadata, tensor layout, floating-point values and scalar
 settings on CPU, then prints the digest and committed size. It scans the full checkpoint. A
-compatible check does not measure competition scores. Confirm that the balance command reports
-`can_afford=true` before planning a paid attempt.
+compatible check does not measure competition scores. Confirm `can_afford(...)=True` before
+planning a paid attempt. To verify funding from the real WT ledger, run
+`aurelius-miner economics --netuid "$NETUID"` and check `account.balance.available_real >= 10`.
 
 ```sh
 aurelius-sae-upload --lane "$LANE" --bundle "$BUNDLE" \
