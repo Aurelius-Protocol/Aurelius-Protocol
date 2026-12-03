@@ -11,7 +11,7 @@ from subnet.lanes.interp_sae import managed, miner_cli, stage, upload
 from subnet.miner import cli
 from subnet.miner.candidates import NoCandidateAvailable, candidate_for_request
 from subnet.miner.config_schema import ServingConfig
-from subnet.miner.staging import ELIGIBLE_FANOUT_WINDOW, StagingPool
+from subnet.miner.staging import ELIGIBLE_FANOUT_WINDOW, StagingPool, item_id
 from subnet.shared.config_snapshot import SNAPSHOT_SIGNATURE_DOMAIN, canonical_hash
 from subnet.shared.lane_instances import METRICS, QWEN_PROFILE_ID, QWEN_TEMPLATE_ID
 from subnet.shared.lane_rewards import default_lifecycle
@@ -114,6 +114,105 @@ def test_signed_qwen_lane_can_stage_and_authorize_a_large_artifact(tmp_path, sig
     signed = bytes.fromhex(work_id.pop("signature_hex"))
     pair, _ = fixed_keypair("qwen-miner")
     assert verify_work_id_v2(pair[0], signed, content_hash=envelope["content_hash"], **work_id)
+
+
+@pytest.fixture
+def qwen_staged_item(signed_qwen, monkeypatch):
+    _, task_type = signed_qwen
+    hotkey = mount_wallet(monkeypatch, "serving-miner").hotkey.ss58_address
+    digest = "a" * 64
+    return {
+        "task_type": task_type,
+        "schema_version": 1,
+        "config": {
+            "artifact_ref": f"aurelius-artifact://{hotkey}/{digest}",
+            "artifact_sha256": digest,
+            "artifact_size_bytes": 3_758_635_717,
+        },
+        ELIGIBLE_FANOUT_WINDOW: 53,
+    }
+
+
+def test_ready_rejects_an_artifact_owned_by_another_hotkey(qwen_staged_item, capsys):
+    pool = StagingPool()
+    other = fixed_minter("other-miner").hotkey_ss58
+    foreign_item = {
+        **qwen_staged_item,
+        "config": {
+            **qwen_staged_item["config"],
+            "artifact_ref": f"aurelius-artifact://{other}/{'a' * 64}",
+        },
+    }
+    pool.add(foreign_item)
+    ready = ["ready", "--lane", "qwen_fixture", "--fanout-window", "53"]
+    assert cli.main(ready) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["reason"] == "no_eligible_candidate"
+    assert result["serving_hotkey_ss58"] == fixed_minter("serving-miner").hotkey_ss58
+    example = result["diagnostics"]["invalid_config"]["example"]
+    assert example["item_id"] == item_id(foreign_item)
+    assert example["errors"] == ["artifact_ref: locator does not belong to the serving hotkey"]
+
+    pool.add(qwen_staged_item)
+    assert cli.main(ready) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["item_id"] == item_id(qwen_staged_item)
+    assert not pool.path.with_suffix(".jsonl.selections").exists()
+
+
+@pytest.mark.parametrize(
+    "changes, expected",
+    [
+        ({"task_type": "interp_sae"}, "task_type_mismatch"),
+        ({"schema_version": 2}, "schema_version_mismatch"),
+        ({ELIGIBLE_FANOUT_WINDOW: 52}, "fanout_window_mismatch"),
+        ({ELIGIBLE_FANOUT_WINDOW: 54}, "fanout_window_mismatch"),
+    ],
+)
+def test_ready_reports_skipped_candidate_metadata(qwen_staged_item, changes, expected, capsys):
+    item = {**qwen_staged_item, **changes}
+    pool = StagingPool()
+    pool.add(item)
+    assert cli.main(["ready", "--lane", "qwen_fixture", "--fanout-window", "53"]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["pool_path"] == str(pool.path)
+    assert result["diagnostics"][expected] == {
+        "count": 1,
+        "example": {
+            "item_id": item_id(item),
+            "task_type": item["task_type"],
+            "schema_version": item["schema_version"],
+            ELIGIBLE_FANOUT_WINDOW: item[ELIGIBLE_FANOUT_WINDOW],
+        },
+    }
+
+
+def test_ready_reports_disabled_candidate(qwen_staged_item, capsys):
+    pool = StagingPool()
+    pool.add(qwen_staged_item)
+    pool.set_enabled(item_id(qwen_staged_item), False)
+    assert cli.main(["ready", "--lane", "qwen_fixture", "--fanout-window", "53"]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["reason"] == "empty_or_disabled_pool"
+    assert result["diagnostics"]["candidate_disabled"]["example"]["item_id"] == item_id(
+        qwen_staged_item
+    )
+
+
+def test_ready_requires_the_serving_wallet_for_managed_candidates(
+    qwen_staged_item, monkeypatch, capsys
+):
+    def unavailable():
+        raise FileNotFoundError("wallet error from the SDK")
+
+    monkeypatch.setattr("subnet.miner.serve.load_bittensor_wallet", unavailable)
+    StagingPool().add(qwen_staged_item)
+    task = qwen_staged_item["task_type"]
+    assert cli.main(["ready", "--task-type", task, "--fanout-window", "53"]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["reason"] == "serving_hotkey_unavailable"
+    assert "AURELIUS_BT_WALLET_PATH" in result["detail"]
+    assert "wallet error from the SDK" not in result["detail"]
 
 
 @pytest.fixture

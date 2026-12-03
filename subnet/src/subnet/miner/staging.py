@@ -165,9 +165,13 @@ class StagingPool:
             if self.enabled().get(identity, True) != enabled:
                 self._append_event(self.controls_path, {"item_id": identity, "enabled": enabled})
 
-    def active_items(self) -> list[dict]:
+    def active_items(self, *, on_disabled: Callable[[dict], None] | None = None) -> list[dict]:
         states = self.enabled()
         unique = {item_id(item): item for item in self.items()}
+        if on_disabled is not None:
+            for identity, item in unique.items():
+                if not states.get(identity, True):
+                    on_disabled(item)
         return [item for identity, item in unique.items() if states.get(identity, True)]
 
     def items(self) -> list[dict]:
@@ -190,6 +194,7 @@ class StagingPool:
         fanout_window: int | None = None,
         validate: Callable[[dict], list[str]],
         require_window_scoped: bool = False,
+        on_rejection: Callable[[dict, str, list[str]], None] | None = None,
     ) -> dict | None:
         """Select one miner-staged candidate for an operator-defined task request.
 
@@ -202,7 +207,8 @@ class StagingPool:
 
         ``require_window_scoped`` (the production posture) refuses to serve from a pool with no
         window-scoped matching row: without it a miner could rotate divergent candidates per
-        validator inside one fanout window.
+        validator inside one fanout window. ``on_rejection`` observes the reasons active rows
+        are skipped without changing the selection rules.
         """
         if not isinstance(task_type, str) or not task_type or type(schema_version) is not int:
             return None
@@ -213,16 +219,23 @@ class StagingPool:
         ):
             return None
 
+        def reject(item: dict, reason: str, errors: list[str] | None = None) -> None:
+            if on_rejection is not None:
+                on_rejection(item, reason, errors or [])
+
         matching: list[dict] = []
         has_window_scoped_row = False
         for item in self.active_items():
             if not isinstance(item, dict):
                 raise StagingSelectionError("staging row must be an object")
             if item.get("task_type") != task_type:
+                reject(item, "task_type_mismatch")
                 continue
-            if type(item.get("schema_version")) is not int:
-                continue
-            if item["schema_version"] != schema_version:
+            if (
+                type(item.get("schema_version")) is not int
+                or item["schema_version"] != schema_version
+            ):
+                reject(item, "schema_version_mismatch")
                 continue
             if ELIGIBLE_FANOUT_WINDOW in item:
                 window = item[ELIGIBLE_FANOUT_WINDOW]
@@ -236,6 +249,8 @@ class StagingPool:
             return None
 
         if require_window_scoped and not has_window_scoped_row:
+            for item in matching:
+                reject(item, "missing_fanout_window")
             raise StagingSelectionError(
                 "serving requires a window-scoped staged candidate "
                 f"({ELIGIBLE_FANOUT_WINDOW}) for this task"
@@ -244,12 +259,16 @@ class StagingPool:
         eligible: list[dict] = []
         for item in matching:
             if has_window_scoped_row:
-                if fanout_window is None:
+                if ELIGIBLE_FANOUT_WINDOW not in item:
+                    reject(item, "missing_fanout_window")
                     continue
                 if item.get(ELIGIBLE_FANOUT_WINDOW) != fanout_window:
+                    reject(item, "fanout_window_mismatch")
                     continue
-            config = item.get("config")
-            if not validate(config):
+            errors = validate(item.get("config"))
+            if errors:
+                reject(item, "invalid_config", errors)
+            else:
                 eligible.append(item)
 
         if has_window_scoped_row and len(eligible) > 1:

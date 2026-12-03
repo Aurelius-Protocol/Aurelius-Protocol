@@ -251,7 +251,7 @@ Run `aurelius-miner <command> --help` for all options.
 | `economics --netuid 37` | Your shared WT balance, published price policy, active managed tariffs and recent receipts. |
 | `balance --lane qwen25_saebench_l19_v1` | Check whether your account can afford a Qwen evaluation. Use `--task-type interp_sae` for legacy OLMo. |
 | `validate` | Check staged candidates against the selected schemas. |
-| `ready --lane qwen25_saebench_l19_v1 --fanout-window ID` | Check local eligibility for a Qwen window. Use `--task-type interp_sae` for OLMo. |
+| `ready --lane qwen25_saebench_l19_v1 --fanout-window ID` | Check the Qwen staging pool and serving hotkey, with diagnostics for skipped candidates. Use `--task-type interp_sae` for OLMo. |
 | `pool list` / `pool enable ID` / `pool disable ID` | Manage staged candidates. |
 | `status` | Print your local submission journal. |
 | `observe --netuid 37` | Refresh charge and refund observations. |
