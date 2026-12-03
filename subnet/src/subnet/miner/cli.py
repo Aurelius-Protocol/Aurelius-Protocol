@@ -43,7 +43,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     economics.add_argument("--netuid", type=int, default=int(os.environ.get("NETUID", "37")))
 
-    ready = sub.add_parser("ready", help="check local candidate eligibility, not funding/discovery")
+    ready = sub.add_parser("ready", help="check the local pool for a candidate the miner can serve")
     ready_selector = ready.add_mutually_exclusive_group(required=True)
     ready_selector.add_argument("--task-type")
     ready_selector.add_argument("--lane", help="managed lane ID from aurelius-sae lanes")

@@ -96,8 +96,12 @@ aurelius-miner ready --lane "$LANE" --fanout-window "$WINDOW_ID"
 aurelius-sae status --accounting --netuid "$NETUID" --attempt-id "$ATTEMPT_ID"
 ```
 
-Leave the miner reachable through the full window. `ready` checks local selection. A validator
-must pull your candidate and Central must admit the charge before the evaluation starts.
+Leave the miner reachable through the full window. Run `ready` with the same wallet environment
+and `AURELIUS_MINER_DATA` as `serve`. It checks that the staged artifact belongs to the serving
+hotkey and prints the pool path. When selection fails, the JSON reports the reason and includes
+an example for each kind of skipped item, such as a different window, a disabled row, or an
+invalid artifact reference. Use `aurelius-miner pool list` to inspect the reported item IDs.
+A validator must pull your candidate and Central must admit the charge before evaluation starts.
 The journal links your upload, staging, signed response and charge/refund observations to the
 attempt. The public OLMo epoch verdict endpoint has no Qwen results. A charge confirms paid
 admission and does not establish a crown. A staged window that expires without a charge must

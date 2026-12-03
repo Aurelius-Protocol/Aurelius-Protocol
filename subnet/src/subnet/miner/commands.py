@@ -19,7 +19,12 @@ import urllib.request
 from urllib.parse import urlencode
 
 from subnet.miner import config_schema
-from subnet.miner.staging import StagingPool
+from subnet.miner.staging import ELIGIBLE_FANOUT_WINDOW, StagingPool, item_id
+from subnet.shared.managed_sae_pricing import managed_task
+
+
+class ServingHotkeyUnavailable(ValueError):
+    """The configured serving wallet could not supply a hotkey for readiness."""
 
 
 def _central() -> str:
@@ -100,30 +105,60 @@ def run_balance(hotkey_ss58: str, task_type: str = "synthetic") -> int:
 
 
 def run_readiness(task_type: str, fanout_window: int) -> int:
-    """Local candidate readiness only; never a claim about chain discovery or funding."""
-    from subnet.miner.staging import item_id
-
+    """Check the local pool using the same candidate and hotkey rules as serving."""
+    pool = StagingPool()
     doc = {
         "ready": False,
         "scope": "local_candidate",
         "task_type": task_type,
         "fanout_window": fanout_window,
         "item_id": None,
+        "pool_path": str(pool.path),
     }
+    diagnostics = {}
+
+    def reject(item: dict, reason: str, errors: list[str]) -> None:
+        entry = diagnostics.setdefault(reason, {"count": 0})
+        entry["count"] += 1
+        entry["example"] = {
+            "item_id": item_id(item),
+            "task_type": item.get("task_type"),
+            "schema_version": item.get("schema_version"),
+            ELIGIBLE_FANOUT_WINDOW: item.get(ELIGIBLE_FANOUT_WINDOW),
+        }
+        if errors:
+            entry["example"]["errors"] = errors
+
+    def disabled(item: dict) -> None:
+        if isinstance(item, dict) and item.get("task_type") == task_type:
+            reject(item, "candidate_disabled", [])
+
     try:
-        pool = StagingPool()
-        if not pool.active_items():
+        if not pool.active_items(on_disabled=disabled):
             doc["reason"] = "empty_or_disabled_pool"
         else:
             schema = config_schema.load_published_schema(task_type)
+            doc["schema_version"] = schema["schema_version"]
+
+            def validate(config: dict) -> list[str]:
+                if managed_task(task_type) and "serving_hotkey_ss58" not in doc:
+                    from subnet.miner.serve import minter_from_env
+
+                    try:
+                        doc["serving_hotkey_ss58"] = minter_from_env().hotkey_ss58
+                    except Exception as exc:
+                        raise ServingHotkeyUnavailable(type(exc).__name__) from None
+                return config_schema.validate_submission_config(
+                    task_type, config, schema, hotkey=doc.get("serving_hotkey_ss58")
+                )
+
             item = pool.first_valid(
                 task_type=task_type,
                 schema_version=schema["schema_version"],
                 fanout_window=fanout_window,
-                validate=lambda cfg: config_schema.validate_submission_config(
-                    task_type, cfg, schema
-                ),
+                validate=validate,
                 require_window_scoped=True,
+                on_rejection=reject,
             )
             if item is not None:
                 pool.pin_selection(item, fanout_window, persist=False)
@@ -132,8 +167,17 @@ def run_readiness(task_type: str, fanout_window: int) -> int:
                 item_id=item_id(item) if item else None,
                 reason="eligible" if item else "no_eligible_candidate",
             )
+    except ServingHotkeyUnavailable as exc:
+        doc["reason"] = "serving_hotkey_unavailable"
+        doc["detail"] = (
+            f"Could not read the serving wallet hotkey ({exc}). "
+            "Use the same AURELIUS_BT_WALLET_PATH, AURELIUS_BT_WALLET and "
+            "AURELIUS_BT_HOTKEY as aurelius-miner serve."
+        )
     except (OSError, ValueError, KeyError, config_schema.SchemaUnavailable) as exc:
         doc["reason"] = str(exc)
+    if not doc["ready"] and diagnostics:
+        doc["diagnostics"] = diagnostics
     print(json.dumps(doc, sort_keys=True))
     return 0 if doc["ready"] else 1
 
