@@ -57,6 +57,7 @@ from subnet.miner.funding_client import CHAIN_ID, read_funding
 from subnet.miner.trust import SN37_RECEIPT_SIGNING_PUBKEY, config_signing_pubkey
 from subnet.miner.prepared_extrinsic import (
     PreparedExtrinsicError,
+    encode_sr25519_extrinsic,
     validate_era_chain_anchor,
     validate_unsigned_dict,
 )
@@ -398,8 +399,9 @@ def compose_signed_extrinsic(
     repository, which decode the composed bytes with scalecodec against the pinned metadata.
     """
     require(len(signature) == 64 and len(signer_public_key) == 32, "invalid signature/signer")
-    body = b"\x84\x00" + signer_public_key + b"\x01" + signature + extra + call
-    return scale_compact_uint(len(body)) + body
+    return encode_sr25519_extrinsic(
+        call=call, extra=extra, signer_public_key=signer_public_key, signature=signature
+    )
 
 
 def decode_signed_extrinsic(raw: bytes, *, expected_call: bytes) -> dict:

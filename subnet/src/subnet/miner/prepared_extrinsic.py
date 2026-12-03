@@ -269,6 +269,14 @@ def _scale_compact_uint(value: int, *, label: str) -> bytes:
     return bytes((((encoded_bytes - 4) << 2) | 0b11,)) + value.to_bytes(encoded_bytes, "little")
 
 
+def encode_sr25519_extrinsic(
+    *, call: bytes, extra: bytes, signer_public_key: bytes, signature: bytes
+) -> bytes:
+    """Wrap a validated call, extensions, AccountId32 and sr25519 signature in SCALE v4."""
+    body = b"\x84\x00" + signer_public_key + b"\x01" + signature + extra + call
+    return _scale_compact_uint(len(body), label="signed extrinsic length") + body
+
+
 def _era_bounds(current: int, period: int) -> tuple[int, int, int]:
     # Substrate mortal-era phase is quantized when period > 4096.  We compile operator mutations
     # to 64 blocks, but retain the exact standard calculation so this reusable validator fails
