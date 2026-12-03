@@ -22,7 +22,7 @@ from subnet.miner.funding_runtime import (
 )
 from subnet.miner.trust import config_signing_pubkey
 from subnet.miner.prepared_extrinsic import (
-    decoded_scan_candidate,
+    encode_sr25519_extrinsic,
     validate_unsigned_dict,
     validate_era_chain_anchor,
 )
@@ -326,7 +326,7 @@ def observe(client, rpc, journal, response):
     )
     signature = bytes.fromhex(journal.read("signature")["signature_hex"])
     require(
-        verify(signature, authority.payload, ss58_decode(prepared["coldkey"])),
+        verify(signature, authority.payload, authority.public_key),
         "retained funding signature differs",
     )
     finalized = journal.read("finalized")
@@ -361,26 +361,40 @@ def observe(client, rpc, journal, response):
             "deposit_key": finalized["deposit_key"],
             "executed": False,
         }
+    # The signed wire bytes identify the submission without decoding unrelated extrinsics.
+    raw_signed = encode_sr25519_extrinsic(
+        call=bytes.fromhex(prepared["unsigned"]["call_data"][2:]),
+        extra=bytes.fromhex(prepared["unsigned"]["included_in_extrinsic"][2:]),
+        signer_public_key=authority.public_key,
+        signature=signature,
+    )
+    expected_hex = "0x" + raw_signed.hex()
     snapshot = chain_scope(rpc)
     matches = []
     for height in range(
         authority.scan_start_block, min(snapshot.block_number, authority.scan_end_block) + 1
     ):
         block_hash = rpc.call("chain_getBlockHash", [height])
+        require(
+            type(block_hash) is str and re.fullmatch(r"0x[0-9a-fA-F]{64}", block_hash),
+            "invalid finalized funding block hash",
+        )
         block = rpc.call("chain_getBlock", [block_hash])
-        for index, raw in enumerate(block["block"]["extrinsics"]):
-            decoded = client.decode_scale("Extrinsic", bytes.fromhex(raw[2:]))
-            candidate = decoded_scan_candidate(
-                decoded,
-                raw,
-                block_hash=block_hash,
-                block_number=height,
-                extrinsic_index=index,
-                authority=authority,
-                signature=signature,
+        require(
+            type(block) is dict and type(block.get("block")) is dict,
+            "invalid finalized funding block",
+        )
+        extrinsics = block["block"].get("extrinsics")
+        require(type(extrinsics) is list, "invalid finalized funding extrinsic list")
+        for index, raw in enumerate(extrinsics):
+            require(
+                type(raw) is str and len(raw) % 2 == 0 and re.fullmatch(r"0x[0-9a-fA-F]+", raw),
+                "invalid finalized funding extrinsic",
             )
-            if candidate:
-                matches.append(candidate)
+            if raw.lower() == expected_hex:
+                matches.append(
+                    {"block_hash": block_hash, "block_number": height, "extrinsic_index": index}
+                )
     require(len(matches) <= 1, "multiple finalized matches for the funding signature")
     if not matches:
         return {
@@ -400,7 +414,14 @@ def observe(client, rpc, journal, response):
     )
     event_index = transfer_event_index(events, prepared, match["extrinsic_index"])
     deposit_key = f"{CHAIN_ID}‖{match['block_hash']}‖{match['extrinsic_index']}‖{event_index}"
-    journal.claim("finalized", {**match, "deposit_key": deposit_key})
+    journal.claim(
+        "finalized",
+        {
+            **match,
+            "extrinsic_hash": "0x" + hashlib.blake2b(raw_signed, digest_size=32).hexdigest(),
+            "deposit_key": deposit_key,
+        },
+    )
     return {"status": "awaiting_wt_credit", "deposit_key": deposit_key, "executed": False}
 
 

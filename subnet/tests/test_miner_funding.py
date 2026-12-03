@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 import hashlib
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -154,9 +155,9 @@ def test_journal_refuses_symlinks_and_replacement_claims(tmp_path):
         journal.claim("submission", {"nonce": 1})
 
 
-def finalized_events():
-    coldkey = ss58_encode(bytes([3]) * 32)
-    hotkey = ss58_encode(bytes([2]) * 32)
+def finalized_events(coldkey=None, hotkey=None):
+    coldkey = coldkey or ss58_encode(bytes([3]) * 32)
+    hotkey = hotkey or ss58_encode(bytes([2]) * 32)
     prepared = {
         "coldkey": coldkey,
         "hotkey": hotkey,
@@ -397,6 +398,85 @@ def test_dropped_submission_reuses_intent_for_observation_without_resigning(
     monkeypatch.setattr(funding, "observe", lambda *a: {"status": "submission_unresolved"})
     assert funding.fund(client, wallet, execute=True, **args) == {"status": "submission_unresolved"}
     assert calls == before
+
+
+@pytest.mark.parametrize("outcome", ["included", "absent", "duplicate"])
+def test_recover_native_submission_with_bittensor_v11_wire_bytes(tmp_path, monkeypatch, outcome):
+    from bittensor import UnsignedExtrinsic
+    from bittensor._transport.codec import RuntimeCodec
+    from bittensor._transport.extrinsics import attach_signature
+
+    client, wallet, calls, args = flow(tmp_path, monkeypatch, version=497)
+    with pytest.raises(FundingRefused, match="ambiguous"):
+        funding.fund(client, wallet, execute=True, **args)
+    journal = args["journal"]
+    prepared = journal.read("prepared")
+    signature = bytes.fromhex(journal.read("signature")["signature_hex"])
+    metadata = (Path(__file__).parent / "fixtures" / "runtime497" / "metadata.scale").read_bytes()
+    codec = RuntimeCodec(
+        metadata, spec_version=497, transaction_version=2, spec_name="node-subtensor"
+    )
+    unsigned = UnsignedExtrinsic.from_dict(prepared["unsigned"])
+    sdk_signed = attach_signature(codec, unsigned, signature)
+    expected_raw = "0x" + sdk_signed.data.hex()
+    # Same signer, signature and call with a changed nonce must never match the retained intent.
+    near_match = {**prepared["unsigned"], "nonce": unsigned.nonce + 1}
+    other = attach_signature(codec, UnsignedExtrinsic.from_dict(near_match), signature)
+    raw = ["0x04ff"] * 6 + ["0x" + other.data.hex()]
+    if outcome != "absent":
+        raw.append(expected_raw)
+    if outcome == "duplicate":
+        raw.append(expected_raw)
+
+    parent = unsigned.to_dict()["era_block_hash"]
+    block_hash = "0x" + "ab" * 32
+
+    def rpc_call(method, params):
+        if method == "chain_getBlockHash":
+            return {100: parent, 101: block_hash}[params[0]]
+        if method == "chain_getBlock":
+            assert params == [block_hash]
+            return {"block": {"extrinsics": raw}}
+        if method == "chain_getHeader":
+            assert params == [block_hash]
+            return {"number": "0x65", "parentHash": parent}
+        assert params[-1] in {parent, block_hash}
+        return {
+            "state_getRuntimeVersion": {"specVersion": 497, "transactionVersion": 2},
+            "state_getStorageHash": funding.RUNTIME_PROFILES[497][1],
+            "state_getMetadata": "0x" + metadata.hex(),
+        }[method]
+
+    def events_at(height):
+        assert outcome == "included" and height == 101
+        events, _ = finalized_events(prepared["coldkey"], prepared["hotkey"])
+        return SimpleNamespace(
+            query=lambda item, params: events,
+            block_info=lambda: SimpleNamespace(hash=block_hash),
+        )
+
+    monkeypatch.setattr(client, "at", events_at)
+    monkeypatch.setattr(funding, "chain_scope", lambda rpc: SimpleNamespace(block_number=101))
+    args["rpc"] = SimpleNamespace(call=rpc_call)
+    before = calls[:]
+    if outcome == "duplicate":
+        with pytest.raises(FundingRefused, match="multiple finalized matches"):
+            funding.fund(client, wallet, execute=False, **args)
+    else:
+        result = funding.fund(client, wallet, execute=False, **args)
+        assert result["executed"] is False
+        if outcome == "included":
+            assert result == {
+                "status": "awaiting_wt_credit",
+                "deposit_key": f"{funding.CHAIN_ID}‖{block_hash}‖7‖2",
+                "executed": False,
+            }
+            assert journal.read("finalized")["extrinsic_hash"] == sdk_signed.extrinsic_hash
+        else:
+            assert result["status"] == "submission_unresolved"
+    assert calls == before
+    assert journal.read("credited") is None
+    assert (journal.read("finalized") is not None) == (outcome == "included")
 
 
 @pytest.mark.parametrize("version", [475, 488, 497])

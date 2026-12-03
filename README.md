@@ -105,8 +105,9 @@ aurelius-miner fund --alpha 10 --wallet-name miner \
 ```
 
 - Credit is confirmed by a signed WT receipt, not by the chain transfer alone.
-- If the result is lost or pending, rerun the same command with the same `--intent-dir` to check
-  it. Use a new directory only for a new purchase.
+- If funding stops with an error or the result is pending, rerun the command without
+  `--execute` and keep the same `--intent-dir`. Once submission has been attempted, the miner
+  checks that attempt without sending another transfer. Use a new directory only for a new purchase.
 - Check your balance with `aurelius-miner economics --netuid 37`.
 
 Buying WT does not improve your score, and the alpha you spend no longer counts toward your
