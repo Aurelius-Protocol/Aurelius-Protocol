@@ -40,6 +40,31 @@ def decoded(path):
     return runtime, metadata, metadata.value[1]["V14"]
 
 
+def test_runtime498_metadata_attribution():
+    fixture = FIXTURES / "runtime498"
+    raw = (fixture / "metadata.scale").read_bytes()
+    capture = json.loads((fixture / "capture.json").read_text())
+    assert len(raw) == capture["metadata_bytes"] == 412195
+    assert (
+        hashlib.sha256(raw).hexdigest()
+        == capture["metadata_sha256"]
+        == ("119aa43beb044dd758daf0630d8d301ab266170b2ae3d558b46f24e2cb16c8c6")
+    )
+    assert (
+        capture["genesis_hash"]
+        == "0x2f0555cc76fc2840a25a6ea3b9637146806f1f44b090c175ffde2a7e5ab36c03"
+    )
+    assert (
+        capture["block_hash"]
+        == "0xd4f1e984636ff6a02ffd1d9bb727b47f6e79050edfbf357573d66058cd31ff09"
+    )
+    assert capture["height"] == 9643300
+    assert capture["runtime"]["specVersion"] == 498
+    assert capture["runtime"]["transactionVersion"] == 2
+    assert raw[:5] == b"meta\x0e"
+    assert len(set(capture["corroborating_endpoints"])) == 2
+
+
 def test_runtime497_metadata_attribution():
     raw = (FIXTURE / "metadata.scale").read_bytes()
     capture = json.loads((FIXTURE / "capture.json").read_text())
@@ -68,13 +93,14 @@ def test_runtime497_metadata_attribution():
         assert provider["code_storage_hash"] == CODE_STORAGE_HASH
 
 
-@pytest.fixture(scope="module")
-def independent():
-    return decoded(FIXTURE / "metadata.scale")
+@pytest.fixture(scope="module", params=[497, 498])
+def independent(request):
+    path = FIXTURES / f"runtime{request.param}" / "metadata.scale"
+    return request.param, path, decoded(path)
 
 
-def test_runtime497_signing_extensions_are_unchanged_since_479(independent):
-    _, _, document = independent
+def test_serve_axon_signing_extensions_are_unchanged_since_479(independent):
+    _, _, (_, _, document) = independent
     identifiers = tuple(item["identifier"] for item in document["extrinsic"]["signed_extensions"])
     assert identifiers == BITTENSOR_V11_SIGNED_EXTENSIONS
     earlier = decoded(FIXTURES / "runtime479/metadata.scale")[2]
@@ -84,8 +110,8 @@ def test_runtime497_signing_extensions_are_unchanged_since_479(independent):
     assert document["extrinsic"]["version"] == earlier["extrinsic"]["version"] == 4
 
 
-def test_runtime497_serve_axon_wire_schema(independent):
-    _, _, document = independent
+def test_serve_axon_wire_schema(independent):
+    _, _, (_, _, document) = independent
     types = {item["id"]: item["type"] for item in document["types"]["types"]}
     pallet = next(p for p in document["pallets"] if p["name"] == "SubtensorModule")
     variants = types[pallet["calls"]["ty"]]["def"]["variant"]["variants"]
@@ -114,8 +140,8 @@ def test_runtime497_serve_axon_wire_schema(independent):
 
 
 @pytest.mark.parametrize("port", [8091, 30137])
-def test_runtime497_sn37_endpoints_match_independent_and_native_codecs(independent, port):
-    runtime, metadata, _ = independent
+def test_sn37_endpoints_match_independent_and_native_codecs(independent, port):
+    spec, path, (runtime, metadata, _) = independent
     ip = int(ipaddress.ip_address("198.51.100.37"))
     args = dict(
         netuid=37,
@@ -149,8 +175,8 @@ def test_runtime497_sn37_endpoints_match_independent_and_native_codecs(independe
 
     assert bt.__version__ == "11.3.7"
     native = RuntimeCodec(
-        (FIXTURE / "metadata.scale").read_bytes(),
-        spec_version=497,
+        path.read_bytes(),
+        spec_version=spec,
         transaction_version=2,
         spec_name="node-subtensor",
     )
@@ -160,12 +186,12 @@ def test_runtime497_sn37_endpoints_match_independent_and_native_codecs(independe
     data, version, call_hash = axon_serve._validate_planned_serve_axon_call(
         SimpleNamespace(decode_scale=lambda type_name, data: native.decode_call(data)),
         call,
-        runtime_pin=497,
+        runtime_pin=spec,
         expected_call_args=args,
     )
-    assert data == expected and version == 497
+    assert data == expected and version == spec
     assert call_hash == "0x" + hashlib.blake2b(expected, digest_size=32).hexdigest()
 
 
-def test_runtime497_serve_axon_explicitly_reviewed():
-    assert 497 in axon_serve._REVIEWED_SERVE_AXON_RUNTIME_SPECS
+def test_serve_axon_explicitly_reviewed():
+    assert {497, 498} <= axon_serve._REVIEWED_SERVE_AXON_RUNTIME_SPECS
