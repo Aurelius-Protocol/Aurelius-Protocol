@@ -88,6 +88,7 @@ from subnet.miner.prepared_extrinsic import (
     validate_unsigned_dict,
 )
 from subnet.shared.network_policy import AxonEndpointPolicy
+from subnet.shared.ss58 import ss58_decode
 
 
 class RegisteredSet:
@@ -526,7 +527,9 @@ def build_envelope_json(
         return ""
 
 
-def make_btauth_authorizer(bt, wallet, registered: RegisteredSet, *, nonce_store=None):
+def make_btauth_authorizer(
+    bt, wallet, registered: RegisteredSet, *, nonce_store=None, fixture_validator=None
+):
     """Verify SR25519 btauth/1 bytes and require a current validator permit.
 
     The entrypoint supplies Aurelius' crash-safe store.  The in-memory default exists only for
@@ -537,6 +540,9 @@ def make_btauth_authorizer(bt, wallet, registered: RegisteredSet, *, nonce_store
         nonce_store = bt.http_auth.InMemoryNonceStore()
     self_hotkey = str(wallet.hotkey.ss58_address)
 
+    if fixture_validator is not None:
+        ss58_decode(fixture_validator)
+
     def authorize(headers, body, *, method, path):
         permitted = registered.hotkeys
         if permitted is None:
@@ -545,6 +551,8 @@ def make_btauth_authorizer(bt, wallet, registered: RegisteredSet, *, nonce_store
         declared_sender = _declared_btauth_sender(headers, header_name)
         if declared_sender not in permitted:
             raise QueryAuthorizationError(403, "declared sender lacks validator permit")
+        if fixture_validator is not None and declared_sender != fixture_validator:
+            raise QueryAuthorizationError(403, "fixture is reserved for its configured validator")
         try:
             caller = bt.http_auth.verify(
                 headers,
@@ -2162,6 +2170,14 @@ def advertised_port(bind_port: int, raw: str | None = None) -> int:
 
 def serve_axon_forever(*, netuid: int, port: int = 8091) -> None:
     validate_miner_startup_posture()
+    fixture_validator = os.environ.get("AURELIUS_FIXTURE_VALIDATOR_HOTKEY")
+    if fixture_validator is not None:
+        try:
+            ss58_decode(fixture_validator)
+        except ValueError:
+            raise ValueError(
+                "AURELIUS_FIXTURE_VALIDATOR_HOTKEY must be a valid SS58 hotkey"
+            ) from None
     configured_external_ip = os.environ.get("AURELIUS_AXON_EXTERNAL_IP")
     # The durable publish directory is created before any wallet is loaded or RPC opened.
     publish_state_dir = _prepare_publish_state_dir(os.environ["AURELIUS_AXON_PUBLISH_STATE_DIR"])
@@ -2263,7 +2279,9 @@ def serve_axon_forever(*, netuid: int, port: int = 8091) -> None:
             threading.Thread(target=sidecar.serve_forever, daemon=True).start()
             print(f"[miner:btauth] health sidecar on 127.0.0.1:{http_port}", flush=True)
 
-        authorizer = make_btauth_authorizer(bt, wallet, registered, nonce_store=nonce_store)
+        authorizer = make_btauth_authorizer(
+            bt, wallet, registered, nonce_store=nonce_store, fixture_validator=fixture_validator
+        )
         authenticated = make_server(
             minter,
             port,

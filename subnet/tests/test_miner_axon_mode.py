@@ -1852,6 +1852,33 @@ def test_btauth_authorizer_accepts_permitted_sr25519_sender_with_real_sdk():
     assert authorize(headers, body, **request) == validator.ss58_address
 
 
+def test_fixture_denies_second_permitted_authenticated_validator():
+    import bittensor as bt
+    from bittensor.sp_core import Keypair
+
+    first = Keypair.create_from_mnemonic(Keypair.generate_mnemonic(12), bt.CRYPTO_SR25519)
+    second = Keypair.create_from_mnemonic(Keypair.generate_mnemonic(12), bt.CRYPTO_SR25519)
+    receiver = fixed_minter("miner-hotkey").hotkey_ss58
+    registered = RegisteredSet()
+    registered.hotkeys = frozenset({first.ss58_address, second.ss58_address})
+    authorize = make_btauth_authorizer(
+        bt,
+        SimpleNamespace(hotkey=SimpleNamespace(ss58_address=receiver)),
+        registered,
+        fixture_validator=first.ss58_address,
+    )
+    body = b"{}"
+    request = {"method": "POST", "path": "/v1/query"}
+
+    def signed(sender):
+        return bt.http_auth.sign(sender, body=body, receiver_ss58=receiver, **request)
+
+    with pytest.raises(QueryAuthorizationError, match="reserved") as denied:
+        authorize(signed(second), body, **request)
+    assert denied.value.status == 403
+    assert authorize(signed(first), body, **request) == first.ss58_address
+
+
 def test_btauth_declared_sender_is_only_a_prefilter_and_verified_caller_is_rechecked():
     calls = []
 
