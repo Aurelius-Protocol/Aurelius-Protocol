@@ -57,7 +57,7 @@ def amount_rao(value):
 
 def transfer_call(hotkey, amount):
     require(type(amount) is int and 0 < amount < MAX_U64, "invalid alpha amount or move-all")
-    # Reviewed 475/477/479/481/488/497 metadata: SubtensorModule(7).transfer_stake(86),
+    # Reviewed 475/477/479/481/488/497/498 metadata: SubtensorModule(7).transfer_stake(86),
     # AccountId32 x2, NetUid u16 x2 and AlphaBalance u64. No wrapper, proxy, encrypted call or
     # move-all.
     return (

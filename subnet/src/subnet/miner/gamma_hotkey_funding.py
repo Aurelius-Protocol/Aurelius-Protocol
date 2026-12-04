@@ -1,4 +1,4 @@
-"""Finney Gamma purchases signed by the deposit hotkey (runtime 497)."""
+"""Finney Gamma purchases signed by the deposit hotkey on reviewed runtimes."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ from subnet.shared.signing import verify
 from subnet.shared.sn37_economics import GENESIS_HASH
 from subnet.shared.ss58 import ss58_decode, ss58_encode
 
-SPEC_VERSION = 497
+REVIEWED_SPEC_VERSIONS = frozenset({497, 498})
 TRANSACTION_VERSION = 2
 ROUTE = "/api/miner/funding/gamma/v2"
 MIN_SPEND_ATOMS = 100_000_000
@@ -135,7 +135,8 @@ def verified_policy(envelope, config_key):
     require(
         policy["genesis_hash"] == GENESIS_HASH
         and uint(policy["netuid"], NETUID, NETUID)
-        and uint(policy["spec_version"], SPEC_VERSION, SPEC_VERSION)
+        and type(policy["spec_version"]) is int
+        and policy["spec_version"] in REVIEWED_SPEC_VERSIONS
         and uint(policy["transaction_version"], TRANSACTION_VERSION, TRANSACTION_VERSION)
         and hex32(policy["quote_pubkey"])
         and uint(policy["valid_from_block"])
@@ -194,7 +195,7 @@ def policy_digest(policy):
     return hashlib.sha256(canonical_bytes(policy)).hexdigest()
 
 
-def get_policy(fetch, base_url, config_key, head):
+def get_policy(fetch, base_url, config_key, point):
     try:
         result = fetch(base_url + ROUTE + "/policy")
     except ReadUnavailable as exc:
@@ -211,7 +212,9 @@ def get_policy(fetch, base_url, config_key, head):
         "invalid Gamma policy response",
     )
     policy = verified_policy(result["policy"], config_key)
-    if not policy["valid_from_block"] <= head <= policy["valid_until_block"]:
+    if policy["spec_version"] != point.runtime_spec_version:
+        return None, "gamma_policy_runtime_mismatch"
+    if not policy["valid_from_block"] <= point.block_number <= policy["valid_until_block"]:
         return None, "gamma_policy_outside_validity"
     return result["policy"], None
 
@@ -230,16 +233,16 @@ def signed_request(minter, action, request):
 
 
 def spend_call(service, atoms):
-    # Reviewed Finney 497 metadata. The hotkey is the outer SR25519 signer.
+    # Reviewed Finney 497 and 498 call layout. The deposit hotkey is the outer SR25519 signer.
     return b"\x07\xa8" + ss58_decode(service) + struct.pack("<HQ", NETUID, atoms)
 
 
-def authority_for(unsigned, quote, period):
+def authority_for(unsigned, quote, period, policy):
     return validate_unsigned_dict(
         unsigned,
         expected_address=quote["deposit_hotkey"],
         expected_genesis_hash=GENESIS_HASH,
-        expected_spec_version=SPEC_VERSION,
+        expected_spec_version=policy["spec_version"],
         expected_transaction_version=TRANSACTION_VERSION,
         expected_period=period,
         expected_call_data_sha256=hashlib.sha256(
@@ -251,8 +254,8 @@ def authority_for(unsigned, quote, period):
 def checked_scope(rpc):
     snapshot = chain_scope(rpc)
     require(
-        (snapshot.runtime_spec_version, snapshot.transaction_version)
-        == (SPEC_VERSION, TRANSACTION_VERSION),
+        snapshot.runtime_spec_version in REVIEWED_SPEC_VERSIONS
+        and snapshot.transaction_version == TRANSACTION_VERSION,
         "unreviewed Gamma hotkey runtime",
     )
     return snapshot
@@ -289,10 +292,10 @@ def review_deposit(client, head, policy, deposit_hotkey, *, atoms=None, owner=No
     return deposit
 
 
-def validate_prepared(record, quote):
+def validate_prepared(record, quote, policy):
     period = record["period"]
     require(uint(period, 4, 65_536) and period & (period - 1) == 0, "invalid Gamma era period")
-    authority = authority_for(record["unsigned"], quote, period)
+    authority = authority_for(record["unsigned"], quote, period, policy)
     require(
         quote["valid_from_block"]
         <= authority.scan_start_block
@@ -370,7 +373,7 @@ def prepare(
     fetch,
     base_url,
     config_key,
-    head,
+    point,
     pack,
     deposit_hotkey,
     wallet_path,
@@ -382,6 +385,7 @@ def prepare(
     from subnet.miner.gamma_funding import _require_era_period
 
     _require_era_period(era_period)
+    head = point.block_number
     ss58(deposit_hotkey)
     require(wallet_path and wallet_name and pack, "Gamma prepare requires a wallet and pack")
     with journal.lock():
@@ -393,7 +397,7 @@ def prepare(
         )
         retained = journal.read("hotkey_request")
         if retained is None:
-            envelope, reason = get_policy(fetch, base_url, config_key, head)
+            envelope, reason = get_policy(fetch, base_url, config_key, point)
             require(envelope is not None, reason)
             policy = verified_policy(envelope, config_key)
             require(pack in policy["packs"], "Gamma pack is not offered")
@@ -421,6 +425,10 @@ def prepare(
             "Gamma request changed; reuse the original arguments",
         )
         policy = verified_policy(retained["policy"], config_key)
+        require(
+            policy["spec_version"] == point.runtime_spec_version,
+            "Gamma request belongs to another runtime; use --status or prepare a new intent",
+        )
         envelope = journal.read("hotkey_quote")
         if envelope is None:
             envelope = fetch(
@@ -433,7 +441,7 @@ def prepare(
         journal.claim("hotkey_quote", envelope)
         record = journal.read("hotkey_prepared")
         if record is not None:
-            _, _, binding = validate_prepared(record, quote)
+            _, _, binding = validate_prepared(record, quote, policy)
             acknowledged = journal.read("hotkey_binding")
             if acknowledged is not None:
                 verify_binding(acknowledged, policy, binding)
@@ -463,14 +471,15 @@ def prepare(
                 call, address=deposit_hotkey, crypto_type=1, period=era_period, tip=0
             )
             unsigned_dict = unsigned.to_dict()
-            authority = authority_for(unsigned_dict, quote, era_period)
-            latest = checked_scope(rpc).block_number
+            authority = authority_for(unsigned_dict, quote, era_period, policy)
+            latest = checked_scope(rpc)
             require(
-                quote["valid_from_block"]
+                latest.runtime_spec_version == policy["spec_version"]
+                and quote["valid_from_block"]
                 <= authority.scan_start_block
                 <= authority.scan_end_block
                 <= quote["valid_until_block"]
-                and authority.era_current <= latest < authority.scan_end_block,
+                and authority.era_current <= latest.block_number < authority.scan_end_block,
                 "Gamma transaction era does not fit inside the quote",
             )
             validate_anchor(rpc, authority)
@@ -486,9 +495,9 @@ def prepare(
                 "unsigned": unsigned_dict,
                 "signature_hex": signer.sign(authority.payload).hex(),
             }
-            validate_prepared(record, quote)
+            validate_prepared(record, quote, policy)
             journal.claim("hotkey_prepared", record)
-        _, _, binding = validate_prepared(record, quote)
+        _, _, binding = validate_prepared(record, quote, policy)
         signature = signer.sign(message(BIND_DOMAIN, binding))
         require(
             verify(signature, message(BIND_DOMAIN, binding), ss58_decode(deposit_hotkey)),
@@ -516,7 +525,7 @@ def execute(*, journal, rpc, client, fetch, base_url, config_key, submit):
         policy, quote = local_quote(journal, config_key)
         record = journal.read("hotkey_prepared")
         require(record is not None, "no prepared Gamma transaction")
-        authority, raw, binding = validate_prepared(record, quote)
+        authority, raw, binding = validate_prepared(record, quote, policy)
         verify_binding(journal.read("hotkey_binding"), policy, binding)
         if journal.read("hotkey_submission") is not None:
             return {
@@ -525,13 +534,18 @@ def execute(*, journal, rpc, client, fetch, base_url, config_key, submit):
                 "tx_hash": binding["tx_hash"],
                 "note": "Use --status to observe the retained transaction.",
             }
-        head = checked_scope(rpc).block_number
+        point = checked_scope(rpc)
+        head = point.block_number
+        require(
+            point.runtime_spec_version == policy["spec_version"],
+            "Gamma runtime changed since preparation; observe this intent with --status",
+        )
         require(
             authority.era_current <= head < binding["era_end_block"],
             "Gamma transaction expired before submission",
         )
         validate_anchor(rpc, authority)
-        active, reason = get_policy(fetch, base_url, config_key, head)
+        active, reason = get_policy(fetch, base_url, config_key, point)
         require(active is not None, reason)
         require(
             verified_policy(active, config_key) == policy, "Gamma policy changed since preparation"
@@ -544,6 +558,12 @@ def execute(*, journal, rpc, client, fetch, base_url, config_key, submit):
             atoms=quote["gamma_atoms"],
             owner=quote["coldkey"],
             miner=quote["miner_hotkey"],
+        )
+        latest = checked_scope(rpc)
+        require(
+            latest.runtime_spec_version == policy["spec_version"]
+            and head <= latest.block_number < binding["era_end_block"],
+            "Gamma runtime changed or the transaction expired before submission",
         )
         journal.claim("hotkey_submission", {"tx_hash": binding["tx_hash"]})
         try:
@@ -563,7 +583,7 @@ def status(*, journal, rpc, fetch, base_url, config_key, minter):
         require(
             minter.hotkey_ss58 == quote["miner_hotkey"], "Gamma status requires the original miner"
         )
-        _, raw, binding = validate_prepared(record, quote)
+        _, raw, binding = validate_prepared(record, quote, policy)
         acknowledged = journal.read("hotkey_binding")
         if acknowledged is None:
             return {"status": "AWAITING_BINDING", "executed": False, "tx_hash": binding["tx_hash"]}
@@ -662,19 +682,19 @@ def run(
             )
         require(
             action != "mint-setup",
-            "runtime 497 Gamma deposits are minted separately with btcli gamma mint",
+            "Gamma deposits are minted separately with btcli gamma mint",
         )
         require(action != "prepare" or not execute_requested, "prepare and execute are separate")
-        head = checked_scope(rpc).block_number
+        point = checked_scope(rpc)
         if action == "check":
-            envelope, reason = get_policy(fetch, base_url, config_key, head)
+            envelope, reason = get_policy(fetch, base_url, config_key, point)
             if envelope is None:
                 return {
                     "status": "gamma_check",
                     "executed": False,
                     "gamma_available": False,
                     "reason": reason,
-                    "runtime": SPEC_VERSION,
+                    "runtime": point.runtime_spec_version,
                     "transaction_version": TRANSACTION_VERSION,
                 }
         bt = require_bittensor_v11()
@@ -687,7 +707,7 @@ def run(
                 require(pack is None or pack in policy["packs"], "Gamma pack is not offered")
                 deposit = review_deposit(
                     client,
-                    head,
+                    point.block_number,
                     policy,
                     ss58(gamma_hotkey) if gamma_hotkey is not None else None,
                     atoms=policy["packs"][pack]["gamma_atoms"] if pack is not None else None,
@@ -696,7 +716,7 @@ def run(
                     "status": "gamma_check",
                     "executed": False,
                     "gamma_available": True,
-                    "runtime": SPEC_VERSION,
+                    "runtime": point.runtime_spec_version,
                     "transaction_version": TRANSACTION_VERSION,
                     "policy": policy,
                     "deposit": deposit,
@@ -721,7 +741,7 @@ def run(
                 fetch=fetch,
                 base_url=base_url,
                 config_key=config_key,
-                head=head,
+                point=point,
                 pack=pack,
                 deposit_hotkey=gamma_hotkey,
                 wallet_path=wallet_path,
@@ -741,4 +761,4 @@ def run(
         TypeError,
         ValueError,
     ) as exc:
-        raise GammaRefused("invalid or unavailable runtime 497 Gamma operation") from exc
+        raise GammaRefused("invalid or unavailable Gamma deposit-hotkey operation") from exc

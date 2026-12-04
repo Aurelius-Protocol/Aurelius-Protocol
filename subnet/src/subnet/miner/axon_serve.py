@@ -92,16 +92,24 @@ from subnet.shared.ss58 import ss58_decode
 
 
 class RegisteredSet:
-    """The blacklist's last-good validator-permit view. ``None`` means never synchronized."""
+    """Bounded last-good finalized validator permits shared by health and authorization."""
 
-    def __init__(self):
+    def __init__(self, *, max_age_s: float = 90.0, clock=time.monotonic):
         self._lock = threading.Lock()
         self._hotkeys: Optional[frozenset] = None
+        self._verified_at: float | None = None
+        self._finalized: tuple[int, str] | None = None
+        self._max_age_s = max_age_s
+        self._clock = clock
+
+    def _age(self) -> float | None:
+        return None if self._verified_at is None else self._clock() - self._verified_at
 
     @property
     def hotkeys(self) -> Optional[frozenset]:
         with self._lock:
-            return self._hotkeys
+            age = self._age()
+            return self._hotkeys if age is not None and age < self._max_age_s else None
 
     @hotkeys.setter
     def hotkeys(self, value: Optional[frozenset]) -> None:
@@ -112,6 +120,34 @@ class RegisteredSet:
             raise ValueError("validator-permit view must be a frozenset of non-empty hotkeys")
         with self._lock:
             self._hotkeys = value
+            self._verified_at = None if value is None else self._clock()
+            self._finalized = None
+
+    def install_finalized(self, hotkeys: frozenset, block: int, block_hash: str) -> None:
+        with self._lock:
+            if self._finalized is not None:
+                previous_block, previous_hash = self._finalized
+                if block < previous_block:
+                    raise AxonPublishError("validator permit snapshot moved backwards")
+                if block == previous_block:
+                    if block_hash != previous_hash or hotkeys != self._hotkeys:
+                        raise AxonPublishError(
+                            "validator permit snapshot changed at the same block"
+                        )
+                    return
+            self._hotkeys = hotkeys
+            self._verified_at = self._clock()
+            self._finalized = (block, block_hash)
+
+    def readiness(self) -> dict:
+        with self._lock:
+            age = self._age()
+            return {
+                "status": "unavailable"
+                if age is None
+                else ("fresh" if age < self._max_age_s else "stale"),
+                "age_seconds": None if age is None else int(age),
+            }
 
 
 class AxonPublishError(RuntimeError):
@@ -1032,10 +1068,14 @@ def _refresh_finalized_permits(
         block=snapshot.block_number,
         commitments=False,
     )
-    if metagraph is None or getattr(metagraph, "netuid", None) != netuid:
-        raise AxonPublishError("typed finalized metagraph differs from requested netuid")
+    if (
+        metagraph is None
+        or getattr(metagraph, "netuid", None) != netuid
+        or getattr(metagraph, "block", None) != snapshot.block_number
+    ):
+        raise AxonPublishError("typed metagraph differs from requested netuid or finalized block")
     hotkeys = _permitted_validators_from_metagraph(metagraph)
-    registered.hotkeys = hotkeys
+    registered.install_finalized(hotkeys, snapshot.block_number, snapshot.head_hash)
     return snapshot
 
 
@@ -2193,7 +2233,13 @@ def serve_axon_forever(*, netuid: int, port: int = 8091) -> None:
     # Load once and bind BOTH btauth and application work-id signatures to this exact hotkey.
     wallet = load_bittensor_wallet(bt)
     minter = minter_from_bittensor_wallet(wallet)
-    registered = RegisteredSet()
+    try:
+        sync_s = Decimal(os.environ.get("AURELIUS_MINER_METAGRAPH_SYNC_S", "30"))
+    except InvalidOperation:
+        raise ValueError("AURELIUS_MINER_METAGRAPH_SYNC_S must be decimal seconds") from None
+    if not sync_s.is_finite() or not Decimal("1") <= sync_s <= Decimal("3600"):
+        raise ValueError("AURELIUS_MINER_METAGRAPH_SYNC_S must be between 1 and 3600 seconds")
+    registered = RegisteredSet(max_age_s=max(90.0, 3 * float(sync_s)))
     external_ip = configured_external_ip or socket.gethostbyname(socket.gethostname())
     endpoint_policy = AxonEndpointPolicy.build(
         allowed_cidrs=os.environ.get("AURELIUS_AXON_ALLOWED_CIDRS"),
@@ -2235,13 +2281,6 @@ def serve_axon_forever(*, netuid: int, port: int = 8091) -> None:
             expected_genesis=authority["genesis_hash"],
             runtime_pin=authority["runtime_spec_version"],
         )
-        try:
-            sync_s = Decimal(os.environ.get("AURELIUS_MINER_METAGRAPH_SYNC_S", "30"))
-        except InvalidOperation:
-            raise ValueError("AURELIUS_MINER_METAGRAPH_SYNC_S must be decimal seconds") from None
-        if not sync_s.is_finite() or not Decimal("1") <= sync_s <= Decimal("3600"):
-            raise ValueError("AURELIUS_MINER_METAGRAPH_SYNC_S must be between 1 and 3600 seconds")
-
         print(
             f"[miner:btauth] guarded publication status={publication['status']} "
             f"finalized_block={publication['observation']['finalized_block_number']}",
@@ -2254,10 +2293,17 @@ def serve_axon_forever(*, netuid: int, port: int = 8091) -> None:
         )
 
         def status():
+            permits = registered.readiness()
+            if permits["status"] != "fresh":
+                return 503, {
+                    "status": "validator_permits_unavailable",
+                    "validator_permits": permits,
+                }
             return 200, {
                 "status": "ok",
                 "hotkey": minter.hotkey_ss58,
                 "axon": {"port": port, "served": True},
+                "validator_permits": permits,
             }
 
         stats = ServingStats()
@@ -2317,7 +2363,9 @@ def serve_axon_forever(*, netuid: int, port: int = 8091) -> None:
                     runtime_pin=authority["runtime_spec_version"],
                 )
             except Exception as e:  # noqa: BLE001 — retain only the previously proven set
-                print(f"[miner:btauth] finalized permit refresh failed; keeping last-good: {e}")
+                print(
+                    f"[miner:btauth] finalized permit refresh failed; last-good permits expire automatically: {e}"
+                )
     finally:
         serving_config.close()
         for server in servers:

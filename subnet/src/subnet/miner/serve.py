@@ -304,7 +304,7 @@ class WorkIdMinter:
         return self._signer(message)
 
     def sign_gamma_hotkey_auth(self, message: bytes) -> bytes:
-        """Authorize a runtime 497 Gamma quote or own purchase status."""
+        """Authorize a Gamma deposit-hotkey quote or own purchase status."""
         from subnet.miner.gamma_hotkey_funding import AUTH_DOMAIN
 
         if not message.startswith(AUTH_DOMAIN + b"\x00"):

@@ -1,4 +1,4 @@
-"""Runtime497 funding pins and signing bytes proven against two independent codecs.
+"""Runtime 497 and 498 funding pins and signing bytes proven against two independent codecs.
 
 Runtime497 is the first reviewed runtime at transaction version 2. The version the coldkey
 signs is the one reviewed for that runtime: never a literal, and never the server's claim.
@@ -23,31 +23,32 @@ from subnet.shared.ss58 import ss58_encode
 
 pytestmark = pytest.mark.shared
 FIXTURES = Path(__file__).parent / "fixtures"
-FIXTURE = FIXTURES / "runtime497"
 
 
-@pytest.fixture(scope="module")
-def codecs():
+@pytest.fixture(scope="module", params=[497, 498])
+def codecs(request):
     import bittensor as bt
     from bittensor._transport.codec import RuntimeCodec
 
-    raw = (FIXTURE / "metadata.scale").read_bytes()
+    spec = request.param
+    fixture = FIXTURES / f"runtime{spec}"
+    raw = (fixture / "metadata.scale").read_bytes()
     assert bt.__version__ == "11.3.7"
-    assert hashlib.sha256(raw).hexdigest() == RUNTIME_PROFILES[497][0]
-    capture = json.loads((FIXTURE / "capture.json").read_text())
-    assert capture["metadata_sha256"] == RUNTIME_PROFILES[497][0]
-    assert capture["code_storage_hash"] == RUNTIME_PROFILES[497][1]
+    assert hashlib.sha256(raw).hexdigest() == RUNTIME_PROFILES[spec][0]
+    capture = json.loads((fixture / "capture.json").read_text())
+    assert capture["metadata_sha256"] == RUNTIME_PROFILES[spec][0]
+    assert capture["code_storage_hash"] == RUNTIME_PROFILES[spec][1]
     runtime = RuntimeConfigurationObject(ss58_format=42)
     runtime.update_type_registry(load_type_registry_preset(name="core"))
     metadata = runtime.create_scale_object("MetadataVersioned", data=ScaleBytes(raw))
     metadata.decode()
     runtime.add_portable_registry(metadata)
-    native = RuntimeCodec(raw, spec_version=497, transaction_version=2, spec_name="node-subtensor")
-    return runtime, metadata, native
+    native = RuntimeCodec(raw, spec_version=spec, transaction_version=2, spec_name="node-subtensor")
+    return runtime, metadata, native, spec
 
 
-def test_runtime497_funding_signed_extensions_remain_exact(codecs):
-    _, metadata, _ = codecs
+def test_reviewed_runtime_funding_signed_extensions_remain_exact(codecs):
+    _, metadata, _, _ = codecs
     assert (
         tuple(e["identifier"] for e in metadata.value[1]["V14"]["extrinsic"]["signed_extensions"])
         == BITTENSOR_V11_SIGNED_EXTENSIONS
@@ -55,8 +56,8 @@ def test_runtime497_funding_signed_extensions_remain_exact(codecs):
 
 
 @pytest.mark.parametrize("alpha", [1, 10_000_000_000, 2**64 - 2])
-def test_runtime497_transfer_matches_independent_and_sdk_codecs(codecs, alpha):
-    runtime, metadata, native = codecs
+def test_reviewed_runtime_transfer_matches_independent_and_sdk_codecs(codecs, alpha):
+    runtime, metadata, native, _ = codecs
     args = {
         "destination_coldkey": TREASURY,
         "hotkey": ss58_encode(bytes([2]) * 32),
@@ -76,6 +77,21 @@ def test_runtime497_transfer_matches_independent_and_sdk_codecs(codecs, alpha):
     assert {item["name"]: item["value"] for item in decoder.value["call_args"]} == args
     assert native.compose_call("SubtensorModule", "transfer_stake", args).data == expected
     assert native.decode_call(expected) == decoder.value
+
+
+@pytest.mark.parametrize("amount", [100_000_000, 5_000_000_000, 2**64 - 2])
+def test_gamma_spend_matches_both_metadata_codecs(codecs, amount):
+    from subnet.miner.gamma_hotkey_funding import spend_call
+
+    runtime, metadata, native, _ = codecs
+    service = ss58_encode(bytes([4]) * 32)
+    args = {"service": service, "netuid": 37, "amount": amount}
+    encoder = runtime.create_scale_object("Call", metadata=metadata)
+    encoded = encoder.encode(
+        {"call_module": "SubtensorModule", "call_function": "spend_gamma", "call_args": args}
+    )
+    assert bytes(encoded.data) == native.compose_call("SubtensorModule", "spend_gamma", args).data
+    assert bytes(encoded.data) == spend_call(service, amount)
 
 
 def signing_parts(native):
@@ -99,10 +115,10 @@ def signing_parts(native):
     )
 
 
-def signed_data(anchor, transaction_version):
+def signed_data(anchor, spec, transaction_version):
     """What the chain's signed extensions add after the call and the era."""
     return (
-        (497).to_bytes(4, "little")
+        spec.to_bytes(4, "little")
         + transaction_version.to_bytes(4, "little")
         + bytes.fromhex(GENESIS_HASH[2:])
         + bytes.fromhex(anchor[2:])
@@ -110,19 +126,19 @@ def signed_data(anchor, transaction_version):
     )
 
 
-def test_runtime497_native_mortal_signing_payload_matches_reviewed_layout(codecs):
-    _, _, native = codecs
-    assert RUNTIME_TRANSACTION_VERSIONS[497] == 2
+def test_reviewed_runtime_native_mortal_signing_payload_matches_reviewed_layout(codecs):
+    _, _, native, spec = codecs
+    assert RUNTIME_TRANSACTION_VERSIONS[spec] == 2
     parts, payload, call, anchor = signing_parts(native)
-    expected = (call, bytes.fromhex("45021c0000"), signed_data(anchor, 2))
+    expected = (call, bytes.fromhex("45021c0000"), signed_data(anchor, spec, 2))
     assert parts == expected and payload == b"".join(expected)
 
 
-def test_runtime497_signing_payload_is_not_the_transaction_version_1_layout(codecs):
+def test_reviewed_runtime_signing_payload_is_not_the_transaction_version_1_layout(codecs):
     """A coldkey signature over the previous version's payload was over different bytes."""
-    _, _, native = codecs
+    _, _, native, spec = codecs
     parts, payload, _, anchor = signing_parts(native)
-    previous = signed_data(anchor, 1)
+    previous = signed_data(anchor, spec, 1)
     assert previous[4:8] == b"\x01\x00\x00\x00" and len(previous) == len(parts[2])
     # Little-endian 1 and 2 differ in one byte: the low byte of the transaction version.
     assert [left != right for left, right in zip(previous, parts[2])] == [
@@ -132,11 +148,13 @@ def test_runtime497_signing_payload_is_not_the_transaction_version_1_layout(code
 
 
 @pytest.mark.parametrize("fault", [None, "code", "metadata", "transaction", "runtime", "genesis"])
-def test_runtime497_scope_requires_exact_reviewed_identity(fault):
-    capture = json.loads((FIXTURE / "capture.json").read_text())
+@pytest.mark.parametrize("spec", [497, 498])
+def test_reviewed_scope_requires_exact_runtime_identity(fault, spec):
+    fixture = FIXTURES / f"runtime{spec}"
+    capture = json.loads((fixture / "capture.json").read_text())
     snapshot = SimpleNamespace(
         genesis_hash="0x" + "00" * 32 if fault == "genesis" else GENESIS_HASH,
-        runtime_spec_version=496 if fault == "runtime" else 497,
+        runtime_spec_version=499 if fault == "runtime" else spec,
         transaction_version=1 if fault == "transaction" else 2,
         chain="Bittensor",
         head_hash=capture["block_hash"],
@@ -150,7 +168,7 @@ def test_runtime497_scope_requires_exact_reviewed_identity(fault):
         return (
             "0x00"
             if fault == "metadata"
-            else "0x" + (FIXTURE / "metadata.scale").read_bytes().hex()
+            else "0x" + (fixture / "metadata.scale").read_bytes().hex()
         )
 
     rpc = SimpleNamespace(snapshot=lambda: snapshot, call=read)
@@ -166,7 +184,7 @@ def test_each_reviewed_funding_runtime_names_its_transaction_version():
     assert RUNTIME_TRANSACTION_VERSIONS[497] == 2
 
 
-@pytest.mark.parametrize("spec", [479, 481, 488, 497])
+@pytest.mark.parametrize("spec", [479, 481, 488, 497, 498])
 def test_each_capture_records_the_transaction_version_its_runtime_was_reviewed_at(spec):
     capture = json.loads((FIXTURES / f"runtime{spec}/capture.json").read_text())
     observed = capture.get("runtime") or {}
@@ -186,6 +204,7 @@ def test_example_configuration_pins_a_reviewed_runtime_and_its_transaction_versi
         if separator and name in names:
             pins[name] = value
     spec = int(pins["AURELIUS_RUNTIME_SPEC_PIN"])
+    assert spec == 498
     assert spec in axon_serve._REVIEWED_SERVE_AXON_RUNTIME_SPECS and spec in RUNTIME_PROFILES
     pinned_transaction_version = int(pins["AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN"])
     assert pinned_transaction_version == RUNTIME_TRANSACTION_VERSIONS[spec]

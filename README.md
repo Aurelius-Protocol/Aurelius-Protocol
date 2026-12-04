@@ -68,6 +68,8 @@ chmod 700 "$AURELIUS_AXON_PUBLISH_STATE_DIR"
 aurelius-miner serve --netuid "$NETUID" --port 8091
 ```
 
+- When upgrading an existing install, set `AURELIUS_RUNTIME_SPEC_PIN=498` and
+  `AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN=2` in the serving environment and restart the miner.
 - Allow inbound **TCP 8091**. Behind NAT, forward your advertised port to it. Keep port **8092**
   (local health check) private.
 - The first `serve` or `fund` shows the [incentive terms](INCENTIVES.md) and asks you to confirm
@@ -85,15 +87,17 @@ curl --fail http://127.0.0.1:8092/health                 # on the miner
 curl --fail http://YOUR_PUBLIC_IPV4:8091/health          # from another machine
 ```
 
-Expect HTTP 200, `status: "ok"` and your hotkey. A candidate must be staged for the task and
-window requested by the validator.
+Expect HTTP 200, `status: "ok"` and your hotkey. Health returns HTTP 503 when the finalized
+validator permit set sees no advancing finalized block for three sync intervals, with a
+minimum of 90 seconds.
+The miner resumes normal query handling after a successful refresh. Stage a candidate for the
+task and window the validator requests.
 
 ## 4. Fund evaluations
 
-`fund` supports reviewed mainnet runtime 497 (transaction version 2) and retained
-475/477/479/481/488 profiles. It checks the exact code and metadata against the server's
-funding terms before unlocking or sending. Unknown runtimes refuse.
-A successful chain transfer alone does not establish WT credit; wait for the signed receipt.
+`fund` supports mainnet runtime 498 (transaction version 2) and retains the reviewed
+475/477/479/481/488/497 profiles for older funding evidence. It checks the exact code and metadata
+against the server's funding terms before unlocking or sending. Unknown runtimes refuse.
 
 Evaluations are paid in work-tokens (WT), bought with subnet 37 alpha. Run `fund` on your
 **wallet machine**; the coldkey must own your registered hotkey.
@@ -116,8 +120,8 @@ payout multiplier. See [INCENTIVES.md](INCENTIVES.md#work-tokens).
 ### Gamma funding
 
 Run `aurelius-miner fund --method gamma` to check current availability. Gamma purchases
-require a registered Aurelius service and a signed Central purchase policy. Use the native-alpha
-funding path above when Gamma is unavailable. See the [Gamma funding guide](docs/gamma-funding.md).
+require a registered Aurelius service and a signed Central purchase policy for the finalized
+runtime. The check reports Central's reason when Gamma is unavailable. See the [Gamma funding guide](docs/gamma-funding.md).
 
 ## 5. Build and submit
 
@@ -224,7 +228,7 @@ as shown above.
 `AURELIUS_AXON_EXPECTED_GENESIS_HASH`, `AURELIUS_REQUIRE_HOTKEY_ONLY_WALLET` and
 `AURELIUS_MINER_HTTP_PORT`.
 
-`AURELIUS_RUNTIME_SPEC_PIN` (`497`) and `AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN` (`2`) must
+`AURELIUS_RUNTIME_SPEC_PIN` (`498`) and `AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN` (`2`) must
 match the [finalized chain runtime](lanes/lane1.md#read-the-finalized-chain-head). After a chain upgrade, update this repository and its pins together; the miner refuses a mismatch.
 
 ### Optional
@@ -251,7 +255,7 @@ Run `aurelius-miner <command> --help` for all options.
 | `economics --netuid 37` | Your shared WT balance, published price policy, active managed tariffs and recent receipts. |
 | `balance --lane qwen25_saebench_l19_v1` | Check whether your account can afford a Qwen evaluation. Use `--task-type interp_sae` for legacy OLMo. |
 | `validate` | Check staged candidates against the selected schemas. |
-| `ready --lane qwen25_saebench_l19_v1 --fanout-window ID` | Check the Qwen staging pool and serving hotkey, with diagnostics for skipped candidates. Use `--task-type interp_sae` for OLMo. |
+| `ready --lane qwen25_saebench_l19_v1 --fanout-window ID` | Check the finalized window, Qwen staging pool and serving hotkey. `--local-only` skips the finalized-window check. Use `--task-type interp_sae` for OLMo. |
 | `pool list` / `pool enable ID` / `pool disable ID` | Manage staged candidates. |
 | `status` | Print your local submission journal. |
 | `observe --netuid 37` | Refresh charge and refund observations. |

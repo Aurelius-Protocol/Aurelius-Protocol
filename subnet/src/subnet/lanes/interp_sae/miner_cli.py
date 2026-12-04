@@ -9,12 +9,12 @@ from pathlib import Path
 
 from subnet.miner.config_schema import SchemaUnavailable, load_published_entries, validate_config
 from subnet.miner.journal import AttemptJournal, identity_for
+from subnet.miner.read_client import mainnet_finalized_head
 from subnet.miner.staging import StagingPool, item_id
 from subnet.miner.trust import config_signing_pubkey
 from subnet.shared.canonicalization import canonical_bytes
 from subnet.shared.lane_instances import instance_for_lane, instances, template
 from subnet.shared.managed_sae_pricing import managed_task
-from subnet.shared.sn37_economics import GENESIS_HASH
 from .managed import (
     ARTIFACT_CONFIG,
     check_managed_bundle,
@@ -177,19 +177,6 @@ def legacy_report(args, entries):
     return record_candidate(
         args, candidate, window, checks, entries.get("config_schema.interp_sae")
     )
-
-
-def mainnet_finalized_head():
-    from subnet.bittensor_v11 import FinalizedRpc
-
-    rpc = FinalizedRpc(os.environ["SUBSTRATE_URL"])
-    try:
-        snapshot = rpc.snapshot()
-    finally:
-        rpc.close()
-    if snapshot.genesis_hash != GENESIS_HASH:
-        raise ValueError("finalized head is not from Bittensor mainnet")
-    return snapshot.block_number
 
 
 def record_candidate(args, candidate, window, checks, schema):

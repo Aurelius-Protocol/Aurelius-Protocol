@@ -26,7 +26,7 @@ On 2026-11-28, an isolated Linux container (arm64, Python 3.12, no wallet, no GP
   the same as at runtime479; a test compares the two metadata documents.
 - Tests retain exact code/metadata, transaction version, genesis, runtime-change, event,
   receipt and no-resubmit refusals, on every reviewed funding runtime. Transaction version 2
-  does not admit an unreviewed runtime: 496 and 498 refuse with it as 478 and 480 do with 1.
+  did not admit runtime 496 or the then-unreviewed runtime 498. Runtime 498 is now reviewed separately.
 - Finney and archive RPCs independently agreed on the canonical finalized block9602450,
   `0x99057c78d3da30f9dcf71dd5ff059355c7afa828054402c97a9fb60c30ed9635`, and on its metadata,
   raw code and storage hash. Public observations and metadata are retained in
@@ -40,7 +40,7 @@ The client requires Central's executable funding terms to name the same finalize
 transaction version before wallet unlock; terms naming another version, and unknown
 identities, still refuse. A chain inclusion or a refund-related balance increase cannot
 establish purchase credit: only the exact signed Central deposit receipt can do so.
-`.env.example` pins 497 and 2, and a test keeps the example's pins on a reviewed runtime.
+At the time of this verification, `.env.example` pinned 497 and 2.
 
 `fund --method gamma` is unchanged. It remains reviewed for runtime490 at transaction
 version 1 and refuses on any other runtime.

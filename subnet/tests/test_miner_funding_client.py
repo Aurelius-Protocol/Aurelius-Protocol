@@ -104,7 +104,7 @@ def prepared_response():
     return snapshot, response, args
 
 
-@pytest.mark.parametrize("version", [475, 477, 479, 481, 488, 497])
+@pytest.mark.parametrize("version", [475, 477, 479, 481, 488, 497, 498])
 def test_signed_effective_policy_binds_real_purchase_terms(version):
     _, response, args = prepared_response()
     response["terms"]["runtime_spec_version"] = version
@@ -147,7 +147,7 @@ def test_forged_config_refuses_funding_before_requesting_terms():
         ("runtime_spec_version", 481.0),
         ("runtime_spec_version", 482),
         ("runtime_spec_version", 496),
-        ("runtime_spec_version", 498),
+        ("runtime_spec_version", 499),
         ("runtime_spec_version", "481"),
         ("runtime_spec_version", "479"),
         ("runtime_spec_version", True),

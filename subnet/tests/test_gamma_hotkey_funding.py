@@ -1,4 +1,4 @@
-"""Use the runtime 497 transaction layout and signed Central responses with no chain writes."""
+"""Use the reviewed deposit-hotkey transaction layouts and signed Central responses with no chain writes."""
 
 from copy import deepcopy
 from types import SimpleNamespace
@@ -30,11 +30,12 @@ def signed(key, domain, body):
     return {"body": body, "signature_hex": key.sign(gamma.message(domain, body)).hex()}
 
 
-def unsigned_call(service, atoms):
+def unsigned_call(service, atoms, spec):
     call = gamma.spend_call(service, atoms)
     extra = bytes.fromhex("45021c0000")
     additional = (
-        bytes.fromhex("f101000002000000")
+        spec.to_bytes(4, "little")
+        + bytes.fromhex("02000000")
         + bytes.fromhex(gamma.GENESIS_HASH[2:])
         + bytes.fromhex(HASH[2:])
         + b"\x00"
@@ -50,7 +51,7 @@ def unsigned_call(service, atoms):
         "tip_asset_id": None,
         "genesis_hash": gamma.GENESIS_HASH,
         "era_block_hash": HASH,
-        "spec_version": 497,
+        "spec_version": spec,
         "transaction_version": 2,
         "metadata_hash": None,
         "payload": "0x" + (call + extra + additional).hex(),
@@ -62,7 +63,7 @@ def unsigned_call(service, atoms):
             "genesisHash": gamma.GENESIS_HASH,
             "method": "0x" + call.hex(),
             "nonce": "0x00000007",
-            "specVersion": "0x000001f1",
+            "specVersion": f"0x{spec:08x}",
             "tip": "0x" + "00" * 16,
             "transactionVersion": "0x00000002",
             "era": "0x4502",
@@ -75,7 +76,7 @@ def unsigned_call(service, atoms):
 
 
 class Purchase:
-    def __init__(self, journal):
+    def __init__(self, journal, spec):
         self.journal = journal
         self.config_signer = Ed25519PrivateKey.from_private_bytes(b"c" * 32)
         self.quote_signer = Ed25519PrivateKey.from_private_bytes(b"q" * 32)
@@ -84,7 +85,7 @@ class Purchase:
         self.policy = {
             "genesis_hash": gamma.GENESIS_HASH,
             "netuid": 37,
-            "spec_version": 497,
+            "spec_version": spec,
             "transaction_version": 2,
             "service_hotkey": SERVICE,
             "quote_pubkey": self.quote_signer.public_key().public_bytes_raw().hex(),
@@ -94,7 +95,7 @@ class Purchase:
         }
         self.bt = SimpleNamespace(calls=SimpleNamespace(SubtensorModule=self))
         self.point = SimpleNamespace(
-            runtime_spec_version=497,
+            runtime_spec_version=spec,
             transaction_version=2,
             block_number=100,
             genesis_hash=gamma.GENESIS_HASH,
@@ -144,7 +145,11 @@ class Purchase:
 
     def prepare_call(self, call, *, address, crypto_type, period, tip):
         assert (address, crypto_type, period, tip) == (DEPOSIT, 1, 64, 0)
-        return SimpleNamespace(to_dict=lambda: unsigned_call(self.unsigned_service, ATOMS))
+        return SimpleNamespace(
+            to_dict=lambda: unsigned_call(
+                self.unsigned_service, ATOMS, self.point.runtime_spec_version
+            )
+        )
 
     def load_wallet(self, bt, *, name, hotkey, path):
         assert (bt, name, hotkey, path) == (self.bt, "wallet", "deposit", "/wallets")
@@ -231,7 +236,7 @@ class Purchase:
             fetch=self.fetch,
             base_url=BASE,
             config_key=self.config_key,
-            head=self.point.block_number,
+            point=self.point,
             pack="entry",
             deposit_hotkey=DEPOSIT,
             wallet_path="/wallets",
@@ -285,9 +290,9 @@ class Purchase:
         }
 
 
-@pytest.fixture
-def purchase(tmp_path, monkeypatch):
-    flow = Purchase(gamma.HotkeyGammaJournal(tmp_path / "purchase"))
+@pytest.fixture(params=[497, 498])
+def purchase(tmp_path, monkeypatch, request):
+    flow = Purchase(gamma.HotkeyGammaJournal(tmp_path / "purchase"), request.param)
     monkeypatch.setattr(gamma, "chain_scope", lambda rpc: rpc.snapshot())
     monkeypatch.setattr(gamma, "load_wallet", flow.load_wallet)
     return flow
@@ -309,6 +314,22 @@ def test_prepare_bind_submit_and_observe_signed_credit(purchase):
     assert credit == {"status": "CENTRAL_CREDITED", "executed": False, "receipt": purchase.receipt}
     assert purchase.status() == credit
     assert purchase.requests.count("/status") == 2
+
+
+def test_status_retains_the_old_policy_after_a_runtime_change(purchase):
+    purchase.prepare()
+    purchase.execute()
+    purchase.settle()
+    purchase.point.runtime_spec_version = 499
+    assert purchase.status()["status"] == "CENTRAL_CREDITED"
+    assert len(purchase.broadcasts) == 1
+
+
+def test_signed_policy_for_a_different_runtime_cannot_prepare(purchase):
+    purchase.policy["spec_version"] = 498 if purchase.point.runtime_spec_version == 497 else 497
+    with pytest.raises(gamma.GammaRefused, match="gamma_policy_runtime_mismatch"):
+        purchase.prepare()
+    assert purchase.signed_messages == []
 
 
 def test_prepare_recovers_lost_binding_without_resigning_the_transaction(purchase):

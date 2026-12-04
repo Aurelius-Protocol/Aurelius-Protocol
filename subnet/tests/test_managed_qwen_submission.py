@@ -25,6 +25,7 @@ pytestmark = pytest.mark.miner
 @pytest.fixture
 def signed_qwen(tmp_path, monkeypatch):
     monkeypatch.setenv("AURELIUS_MINER_DATA", str(tmp_path))
+    monkeypatch.setattr("subnet.miner.commands.mainnet_finalized_head", lambda: 5300)
     instance_id = "11111111-1111-4111-8111-111111111111"
     task_type = "managed_sae_" + instance_id.replace("-", "")
     lane = {
@@ -185,6 +186,33 @@ def test_ready_reports_skipped_candidate_metadata(qwen_staged_item, changes, exp
             ELIGIBLE_FANOUT_WINDOW: item[ELIGIBLE_FANOUT_WINDOW],
         },
     }
+
+
+def test_ready_distinguishes_expired_current_and_local_windows(
+    qwen_staged_item, monkeypatch, capsys
+):
+    from subnet.miner import commands
+
+    StagingPool().add(qwen_staged_item)
+    ready = ["ready", "--lane", "qwen_fixture", "--fanout-window", "53"]
+    monkeypatch.setattr(commands, "mainnet_finalized_head", lambda: 5299)
+    assert cli.main(ready) == 0
+    assert json.loads(capsys.readouterr().out)["window_status"] == "upcoming"
+
+    monkeypatch.setattr(commands, "mainnet_finalized_head", lambda: 5400)
+    assert cli.main(ready) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["reason"] == "fanout_window_expired"
+    assert result["current_fanout_window"] == 54
+    assert cli.main([*ready, "--local-only"]) == 0
+    assert json.loads(capsys.readouterr().out)["window_status"] == "unchecked"
+
+    def unavailable():
+        raise OSError
+
+    monkeypatch.setattr(commands, "mainnet_finalized_head", unavailable)
+    assert cli.main(ready) == 1
+    assert json.loads(capsys.readouterr().out)["reason"] == "finalized_window_unavailable"
 
 
 def test_ready_reports_disabled_candidate(qwen_staged_item, capsys):

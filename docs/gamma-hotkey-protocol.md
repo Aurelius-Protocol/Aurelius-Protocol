@@ -1,6 +1,6 @@
 # Gamma hotkey purchase protocol v2
 
-The public miner uses this contract on Finney runtime 497, transaction version 2. Central must
+The public miner uses this contract on reviewed Finney runtimes 497 and 498, transaction version 2. Central must
 deploy the policy, purchase, binding and status endpoints before this route is available. The
 scope is SN37 and the Bittensor mainnet genesis
 `0x2f0555cc76fc2840a25a6ea3b9637146806f1f44b090c175ffde2a7e5ab36c03`.
@@ -99,7 +99,7 @@ outstanding and credited intents.
 - Register the intended Aurelius service hotkey on SN37 with its public service URL
   using the subnet owner or eligible validator authority. Publish a signed pack covering
   one 10-WT Qwen entry. Treat the pack price and wallet operations as operator decisions.
-- Review and pin runtime 497/2 and its exact execution metadata and code. Update the Gamma
+- Review and pin the policy runtime and its exact execution metadata and code. Use 498/2 for current Finney purchases. Update the Gamma
   observer and settlement verifier for the new call and `GammaSpent {netuid, hotkey, service,
   amount}` event. Use the execution parent's runtime and independent finalized-chain evidence.
   Verify the deposit and miner belong to the quote's coldkey. Bind the exact transaction hash,
