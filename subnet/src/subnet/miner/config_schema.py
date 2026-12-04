@@ -231,13 +231,16 @@ class ServingConfig:
             }
 
 
-def load_published_schema(task_type: str, operator_pubkey_hex: str | None = None) -> dict:
+def load_published_schema(
+    task_type: str, operator_pubkey_hex: str | None = None, *, entries: dict | None = None
+) -> dict:
     """Read signed schema data or a signed installed-template selection.
 
     A missing/invalid snapshot or unavailable template is closed. The miner
     imports no lane implementation, and remote schema injection stays forbidden.
     """
-    entries = load_published_entries(operator_pubkey_hex)
+    if entries is None:
+        entries = load_published_entries(operator_pubkey_hex)
     return _selected_schema(entries, task_type)
 
 

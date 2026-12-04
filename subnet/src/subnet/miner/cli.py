@@ -48,6 +48,11 @@ def main(argv: list[str] | None = None) -> int:
     ready_selector.add_argument("--task-type")
     ready_selector.add_argument("--lane", help="managed lane ID from aurelius-sae lanes")
     ready.add_argument("--fanout-window", type=int, required=True)
+    ready.add_argument(
+        "--local-only",
+        action="store_true",
+        help="check candidate selection without verifying the finalized window",
+    )
 
     observe = sub.add_parser(
         "observe",
@@ -341,12 +346,14 @@ def main(argv: list[str] | None = None) -> int:
 
         return run_validate()
 
+    entries = None
     if args.command in {"balance", "ready"} and args.lane:
         from subnet.miner.config_schema import SchemaUnavailable, load_published_entries
         from subnet.shared.lane_instances import LaneInstanceRefused, instance_for_lane
 
         try:
-            args.task_type = instance_for_lane(load_published_entries(), args.lane)["task_type"]
+            entries = load_published_entries()
+            args.task_type = instance_for_lane(entries, args.lane)["task_type"]
         except (SchemaUnavailable, LaneInstanceRefused) as exc:
             print(f"[aurelius-miner] {args.command}: {exc}", file=sys.stderr)
             return 2
@@ -361,7 +368,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "ready":
         from subnet.miner.commands import run_readiness
 
-        return run_readiness(args.task_type, args.fanout_window)
+        return run_readiness(
+            args.task_type, args.fanout_window, entries=entries, local_only=args.local_only
+        )
 
     if args.command == "pool":
         import json

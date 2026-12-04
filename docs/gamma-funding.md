@@ -2,7 +2,8 @@
 
 Gamma purchases burn Gamma from a deposit on SN37 and credit Work Tokens (WT) to your
 registered miner. Use the public readiness check to see whether Central offers Gamma.
-The miner supports the deposit-hotkey spend on Finney runtime 497, transaction version 2.
+The miner supports deposit-hotkey spends on Finney runtime 498, transaction version 2.
+Earlier runtime 497 intents remain observable with their original signed policy.
 When Gamma is unavailable, use [native-alpha funding](../README.md#4-fund-evaluations).
 
 ## Check availability and your deposit

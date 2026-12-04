@@ -141,6 +141,38 @@ def test_registered_set_starts_never_synced():
     assert RegisteredSet().hotkeys is None
 
 
+def test_permit_readiness_expires_and_recovers():
+    now = [0.0]
+    registered = RegisteredSet(max_age_s=90, clock=lambda: now[0])
+    assert registered.readiness() == {"status": "unavailable", "age_seconds": None}
+    registered.hotkeys = frozenset({"validator"})
+    now[0] = 89
+    assert registered.hotkeys == frozenset({"validator"})
+    assert registered.readiness() == {"status": "fresh", "age_seconds": 89}
+    now[0] = 90
+    assert registered.hotkeys is None
+    assert registered.readiness() == {"status": "stale", "age_seconds": 90}
+    registered.hotkeys = frozenset({"other-validator"})
+    assert registered.hotkeys == frozenset({"other-validator"})
+    assert registered.readiness() == {"status": "fresh", "age_seconds": 0}
+
+
+def test_equal_finalized_height_does_not_extend_permit_freshness():
+    now = [0.0]
+    registered = RegisteredSet(max_age_s=90, clock=lambda: now[0])
+    permitted = frozenset({"validator"})
+    registered.install_finalized(permitted, 12, "first")
+    now[0] = 90
+    registered.install_finalized(permitted, 12, "first")
+    assert registered.hotkeys is None
+    with pytest.raises(AxonPublishError, match="changed"):
+        registered.install_finalized(permitted, 12, "different")
+    with pytest.raises(AxonPublishError, match="backwards"):
+        registered.install_finalized(permitted, 11, "earlier")
+    registered.install_finalized(permitted, 13, "next")
+    assert registered.hotkeys == permitted
+
+
 def test_metagraph_admission_extracts_only_validator_permit_hotkeys():
     neurons = [
         SimpleNamespace(hotkey="5ValidatorA", validator_permit=True),
@@ -2327,7 +2359,9 @@ def test_finalized_permit_refresh_pins_sdk_reads_and_keeps_last_good_on_drift():
         subnets = SimpleNamespace(
             metagraph=lambda netuid, **kwargs: (
                 calls.append((netuid, kwargs))
-                or SimpleNamespace(netuid=netuid, neurons=neurons, validators=[neurons[0]])
+                or SimpleNamespace(
+                    netuid=netuid, block=kwargs["block"], neurons=neurons, validators=[neurons[0]]
+                )
             )
         )
 

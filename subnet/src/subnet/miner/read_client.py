@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
@@ -15,6 +16,20 @@ class ReadUnavailable(RuntimeError):
         # they never act on an unauthenticated error body alone.
         self.detail = detail
         super().__init__(code)
+
+
+def mainnet_finalized_head() -> int:
+    from subnet.bittensor_v11 import FinalizedRpc
+    from subnet.shared.sn37_economics import GENESIS_HASH
+
+    rpc = FinalizedRpc(os.environ["SUBSTRATE_URL"])
+    try:
+        snapshot = rpc.snapshot()
+    finally:
+        rpc.close()
+    if snapshot.genesis_hash != GENESIS_HASH:
+        raise ValueError("finalized head is not from Bittensor mainnet")
+    return snapshot.block_number
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

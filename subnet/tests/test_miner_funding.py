@@ -58,7 +58,7 @@ def test_transfer_is_one_exact_native_mainnet_call():
     assert amount_rao(str(Decimal("10.125"))) == 10_125_000_000
 
 
-@pytest.mark.parametrize("version", [475, 477, 479, 481, 488, 497])
+@pytest.mark.parametrize("version", [475, 477, 479, 481, 488, 497, 498])
 @pytest.mark.parametrize(
     "fault",
     [
@@ -684,7 +684,7 @@ def test_alpha_fee_fallback_keeps_exact_fee_cap_before_unlock(tmp_path, monkeypa
     assert args["journal"].read("prepared") is None
 
 
-@pytest.mark.parametrize("version,transaction", [(478, 1), (480, 1), (496, 2), (498, 2)])
+@pytest.mark.parametrize("version,transaction", [(478, 1), (480, 1), (496, 2), (499, 2)])
 def test_unreviewed_funding_refuses_before_preparation_unlock_or_broadcast(
     tmp_path, monkeypatch, version, transaction
 ):

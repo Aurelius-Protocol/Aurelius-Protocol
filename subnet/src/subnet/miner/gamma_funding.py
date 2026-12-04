@@ -2215,7 +2215,8 @@ def run(
             and journal.read("prepared") is not None
         )
         if retained_hotkey or (
-            point.runtime_spec_version == gamma_hotkey_funding.SPEC_VERSION and not retained_legacy
+            point.runtime_spec_version in gamma_hotkey_funding.REVIEWED_SPEC_VERSIONS
+            and not retained_legacy
         ):
             return gamma_hotkey_funding.run(
                 action=action,

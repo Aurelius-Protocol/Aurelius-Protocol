@@ -19,6 +19,7 @@ import urllib.request
 from urllib.parse import urlencode
 
 from subnet.miner import config_schema
+from subnet.miner.read_client import mainnet_finalized_head
 from subnet.miner.staging import ELIGIBLE_FANOUT_WINDOW, StagingPool, item_id
 from subnet.shared.managed_sae_pricing import managed_task
 
@@ -104,7 +105,31 @@ def run_balance(hotkey_ss58: str, task_type: str = "synthetic") -> int:
     return 2 if can is None else 0
 
 
-def run_readiness(task_type: str, fanout_window: int) -> int:
+class WindowNotReady(ValueError):
+    """A candidate readiness check lacks a usable finalized fanout window."""
+
+
+def _check_readiness_window(doc: dict, fanout_window: int, entries: dict) -> None:
+    width = entries.get("window_blocks")
+    if type(width) is not int or width <= 0:
+        raise WindowNotReady("signed_window_width_unavailable")
+    try:
+        head = mainnet_finalized_head()
+    except (OSError, RuntimeError, ValueError, KeyError) as exc:
+        doc["detail"] = f"Could not verify the finalized mainnet window ({type(exc).__name__})."
+        raise WindowNotReady("finalized_window_unavailable") from None
+    current = head // width
+    doc["finalized_block"] = head
+    doc["current_fanout_window"] = current
+    if fanout_window < current:
+        doc["window_status"] = "expired"
+        raise WindowNotReady("fanout_window_expired")
+    doc["window_status"] = "open" if fanout_window == current else "upcoming"
+
+
+def run_readiness(
+    task_type: str, fanout_window: int, *, entries: dict | None = None, local_only: bool = False
+) -> int:
     """Check the local pool using the same candidate and hotkey rules as serving."""
     pool = StagingPool()
     doc = {
@@ -114,6 +139,7 @@ def run_readiness(task_type: str, fanout_window: int) -> int:
         "fanout_window": fanout_window,
         "item_id": None,
         "pool_path": str(pool.path),
+        "window_status": "unchecked",
     }
     diagnostics = {}
 
@@ -137,8 +163,12 @@ def run_readiness(task_type: str, fanout_window: int) -> int:
         if not pool.active_items(on_disabled=disabled):
             doc["reason"] = "empty_or_disabled_pool"
         else:
-            schema = config_schema.load_published_schema(task_type)
+            if entries is None:
+                entries = config_schema.load_published_entries()
+            schema = config_schema.load_published_schema(task_type, entries=entries)
             doc["schema_version"] = schema["schema_version"]
+            if not local_only:
+                _check_readiness_window(doc, fanout_window, entries)
 
             def validate(config: dict) -> list[str]:
                 if managed_task(task_type) and "serving_hotkey_ss58" not in doc:
@@ -167,6 +197,8 @@ def run_readiness(task_type: str, fanout_window: int) -> int:
                 item_id=item_id(item) if item else None,
                 reason="eligible" if item else "no_eligible_candidate",
             )
+    except WindowNotReady as exc:
+        doc["reason"] = str(exc)
     except ServingHotkeyUnavailable as exc:
         doc["reason"] = "serving_hotkey_unavailable"
         doc["detail"] = (
