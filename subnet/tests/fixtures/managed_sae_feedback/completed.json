@@ -1,0 +1,124 @@
+{
+  "identity": {
+    "content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "fanout_window": 96483,
+    "hotkey": "5DGUCcgudjdEr8gcgSKXApXLhHFp3tkgpbEn53AmG7sgck76",
+    "netuid": 37
+  },
+  "managed_attempts": [
+    {
+      "admitted_at": "2026-12-04T11:38:16.429566Z",
+      "eligibility": {
+        "anti_collapse": {
+          "metric": "dead_feature_fraction",
+          "status": "passed",
+          "unit": "fraction"
+        },
+        "reconstruction": {
+          "metric": "cross_entropy_recovery",
+          "status": "passed",
+          "unit": "ratio"
+        },
+        "sparsity": {
+          "definition": "Mean L0 is the average number of active features per token.",
+          "metric": "mean_l0",
+          "status": "passed",
+          "unit": "active_features_per_token",
+          "value": "85.2"
+        }
+      },
+      "generation": 1,
+      "instance_id": "6613e747-f8f6-400c-b1a0-1f07b5a6eda5",
+      "lane_id": "qwen25_saebench_l19_v1",
+      "policy_revision": 2,
+      "profile_id": "saebench_qwen25_l19_full_v1",
+      "saebench": {
+        "comparison": "incumbent_retained",
+        "components": [
+          {
+            "name": "sparse_probing",
+            "status": "complete",
+            "value": "0.62"
+          },
+          {
+            "name": "feature_absorption",
+            "status": "complete",
+            "value": "0.38"
+          },
+          {
+            "name": "autointerp",
+            "status": "complete",
+            "value": "0.62"
+          },
+          {
+            "name": "core_reconstruction",
+            "status": "complete",
+            "value": "0.62"
+          },
+          {
+            "name": "ravel",
+            "status": "complete",
+            "value": "0.62"
+          },
+          {
+            "name": "unlearning",
+            "status": "complete",
+            "value": "0.62"
+          },
+          {
+            "name": "scr",
+            "status": "complete",
+            "value": "0.62"
+          },
+          {
+            "name": "tpp",
+            "status": "complete",
+            "value": "0.62"
+          }
+        ],
+        "composite": "0.620",
+        "status": "complete"
+      },
+      "status": {
+        "stage": "validator_verdict",
+        "state": "finalized",
+        "updated_at": "2026-12-04T13:56:08.451901Z"
+      },
+      "task_type": "managed_sae_6613e747f8f6400cb1a01f07b5a6eda5",
+      "validator_result": {
+        "id": "1216055f-765a-5ac2-8626-b0ec578c3c9b",
+        "inserted_at": "2026-12-04T13:56:08.451901Z",
+        "score": "0.0",
+        "validator_hotkey": "5DHnYh1TLmHRUZVLQipNzDUShtAcWyLwx94tvXyzXEfY5noS",
+        "verdict": "pass"
+      },
+      "work_tokens": {
+        "charge": {
+          "amount": 10,
+          "confirmed_at": "2026-12-04T11:38:16.429566Z",
+          "pool": "real",
+          "status": "recorded"
+        },
+        "refund": {
+          "amount": 0,
+          "confirmed_at": null,
+          "status": "not_observed"
+        }
+      }
+    }
+  ],
+  "observation": {
+    "charge": "recorded",
+    "observed_at": "2026-12-04T14:43:53.958952Z",
+    "refund": "not_observed"
+  },
+  "schema_version": 1,
+  "validators": [
+    {
+      "id": "1216055f-765a-5ac2-8626-b0ec578c3c9b",
+      "inserted_at": "2026-12-04T13:56:08.451901Z",
+      "validator_hotkey": "5DHnYh1TLmHRUZVLQipNzDUShtAcWyLwx94tvXyzXEfY5noS",
+      "verdict": "pass"
+    }
+  ]
+}

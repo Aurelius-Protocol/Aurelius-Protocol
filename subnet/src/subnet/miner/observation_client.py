@@ -3,6 +3,7 @@
 import secrets
 import time
 
+from .managed_feedback import verified_feedback
 from .read_client import ReadUnavailable, request_json
 from subnet.shared.config_snapshot import verify_snapshot
 from subnet.shared.miner_observation import signed_bytes
@@ -55,7 +56,12 @@ def observe(
         )
     ):
         raise ReadUnavailable("invalid_validator_observation")
-    return {**observation, "validators": validators}
+    result = {**observation, "validators": validators}
+    if "managed_attempts" in response:
+        result["managed_attempts"] = verified_feedback(
+            response["managed_attempts"], identity, validators
+        )
+    return result
 
 
 def progress(

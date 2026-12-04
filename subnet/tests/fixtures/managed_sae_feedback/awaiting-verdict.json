@@ -1,0 +1,101 @@
+{
+  "identity": {
+    "content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "fanout_window": 96483,
+    "hotkey": "5DGUCcgudjdEr8gcgSKXApXLhHFp3tkgpbEn53AmG7sgck76",
+    "netuid": 37
+  },
+  "managed_attempts": [
+    {
+      "admitted_at": "2026-12-04T11:38:16.429566Z",
+      "eligibility": {
+        "anti_collapse": {
+          "metric": "dead_feature_fraction",
+          "status": "unavailable",
+          "unit": "fraction"
+        },
+        "reconstruction": {
+          "metric": "cross_entropy_recovery",
+          "status": "unavailable",
+          "unit": "ratio"
+        },
+        "sparsity": {
+          "definition": "Mean L0 is the average number of active features per token.",
+          "metric": "mean_l0",
+          "status": "unavailable",
+          "unit": "active_features_per_token"
+        }
+      },
+      "generation": 1,
+      "instance_id": "6613e747-f8f6-400c-b1a0-1f07b5a6eda5",
+      "lane_id": "qwen25_saebench_l19_v1",
+      "policy_revision": 2,
+      "profile_id": "saebench_qwen25_l19_full_v1",
+      "saebench": {
+        "components": [
+          {
+            "name": "sparse_probing",
+            "status": "unavailable"
+          },
+          {
+            "name": "feature_absorption",
+            "status": "unavailable"
+          },
+          {
+            "name": "autointerp",
+            "status": "unavailable"
+          },
+          {
+            "name": "core_reconstruction",
+            "status": "unavailable"
+          },
+          {
+            "name": "ravel",
+            "status": "unavailable"
+          },
+          {
+            "name": "unlearning",
+            "status": "unavailable"
+          },
+          {
+            "name": "scr",
+            "status": "unavailable"
+          },
+          {
+            "name": "tpp",
+            "status": "unavailable"
+          }
+        ],
+        "status": "unavailable"
+      },
+      "status": {
+        "observed_at": "2026-12-04T13:56:08.451901Z",
+        "stage": "evaluator_result",
+        "state": "awaiting_verdict",
+        "updated_at": null
+      },
+      "task_type": "managed_sae_6613e747f8f6400cb1a01f07b5a6eda5",
+      "validator_result": null,
+      "work_tokens": {
+        "charge": {
+          "amount": 10,
+          "confirmed_at": "2026-12-04T11:38:16.429566Z",
+          "pool": "real",
+          "status": "recorded"
+        },
+        "refund": {
+          "amount": 0,
+          "confirmed_at": null,
+          "status": "not_observed"
+        }
+      }
+    }
+  ],
+  "observation": {
+    "charge": "recorded",
+    "observed_at": "2026-12-04T14:43:53.978220Z",
+    "refund": "not_observed"
+  },
+  "schema_version": 1,
+  "validators": []
+}

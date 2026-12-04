@@ -110,6 +110,75 @@ attempt. The public OLMo epoch verdict endpoint has no Qwen results. A charge co
 admission and does not establish a crown. A staged window that expires without a charge must
 be staged again explicitly for a later window.
 
+## Read the exact attempt
+
+`status --accounting` puts managed-lane feedback in `accounting.managed_attempts`.
+Check `status` for the last verified stage and its timestamp. A paid attempt can be
+queued, running, awaiting a verdict, finalized, or stopped by an infrastructure
+failure. If an older evaluator record has no event timestamp, `observed_at` shows
+when the stage was last verified. The command reports the charge and any observed refund separately.
+It omits an ETA when the evaluator has no reliable estimate.
+
+The eligibility section shows reconstruction, sparsity, and anti-collapse.
+Mean L0 is the average number of active features per token. The threshold comes
+from the evidence for the admitted benchmark profile. The benchmark lists each
+configured component and its execution status. The composite appears only with
+a verified complete comparison. The separate validator result carries the
+validator's verdict score.
+
+An illustrative completed comparison reports all eight components.
+
+```json
+{
+  "status": {"state": "finalized", "stage": "validator_verdict", "updated_at": "2026-12-04T13:56:08.451901Z"},
+  "work_tokens": {"charge": {"amount": 10}, "refund": {"status": "not_observed"}},
+  "validator_result": {"verdict": "pass", "score": "0.0"},
+  "saebench": {
+    "status": "complete",
+    "components": [
+      {"name": "core_reconstruction", "status": "complete", "value": "0.62"},
+      {"name": "sparse_probing", "status": "complete", "value": "0.62"},
+      {"name": "feature_absorption", "status": "complete", "value": "0.38"},
+      {"name": "scr", "status": "complete", "value": "0.62"},
+      {"name": "tpp", "status": "complete", "value": "0.62"},
+      {"name": "unlearning", "status": "complete", "value": "0.62"},
+      {"name": "ravel", "status": "complete", "value": "0.62"},
+      {"name": "autointerp", "status": "complete", "value": "0.62"}
+    ],
+    "composite": "0.620",
+    "comparison": "incumbent_retained"
+  }
+}
+```
+
+This anonymized Qwen result shows a failed sparsity gate.
+
+```json
+{
+  "status": {"state": "finalized", "stage": "validator_verdict", "updated_at": "2026-12-04T13:56:08.451901Z"},
+  "work_tokens": {"charge": {"amount": 10}, "refund": {"status": "not_observed"}},
+  "validator_result": {"verdict": "fail", "score": "0.0"},
+  "eligibility": {
+    "reconstruction": {"status": "passed"},
+    "sparsity": {
+      "status": "failed",
+      "metric": "mean_l0",
+      "unit": "active_features_per_token",
+      "value": "1066.322495726496",
+      "threshold": {"minimum": "40", "maximum": "958.6038876678876"}
+    },
+    "anti_collapse": {"status": "passed"}
+  },
+  "saebench": {
+    "status": "partial",
+    "components": [{"name": "autointerp", "status": "skipped"}]
+  }
+}
+```
+
+The failed-gate attempt ran seven native measurements. The suite stopped before
+automated interpretability, and the response omitted the composite.
+
 ## How Qwen is scored
 
 The paid evaluation measures eight equally weighted components. They are core reconstruction,

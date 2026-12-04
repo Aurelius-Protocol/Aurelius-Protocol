@@ -67,7 +67,7 @@ def main(argv=None):
     status.add_argument(
         "--accounting",
         action="store_true",
-        help="read exact own charge/refund facts with hotkey proof",
+        help="read exact charge, refund, and managed SAE results with hotkey proof",
     )
     status.add_argument("--netuid", type=int)
     status.add_argument("--central", default=os.environ.get("CENTRAL_API_URL"))
