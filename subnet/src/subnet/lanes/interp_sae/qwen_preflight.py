@@ -9,13 +9,6 @@ import sys
 from tempfile import NamedTemporaryFile
 from urllib.request import urlopen
 
-import torch
-from huggingface_hub import snapshot_download
-from huggingface_hub.errors import HfHubHTTPError
-from safetensors import SafetensorError
-from safetensors.torch import load_file
-from transformers import AutoModelForCausalLM, AutoTokenizer
-
 from .bundle_digest import WEIGHTS_FILENAME
 from .managed import D_IN, D_SAE, LAYER, MODEL, MODEL_REVISION
 
@@ -23,6 +16,9 @@ from .managed import D_IN, D_SAE, LAYER, MODEL, MODEL_REVISION
 def _model_dir(root, files, *, download):
     model = root / "model"
     if download:
+        from huggingface_hub import snapshot_download
+        from huggingface_hub.errors import HfHubHTTPError
+
         try:
             snapshot_download(
                 MODEL,
@@ -107,6 +103,8 @@ class ThresholdSAE:
         self.tensors = tensors
 
     def encode(self, residual):
+        import torch
+
         weights = self.tensors
         centered = residual.float() - weights["b_dec"]
         pre = centered @ weights["encoder.weight"].T + weights["encoder.bias"]
@@ -126,8 +124,9 @@ def _loss(model, layer, batch, intervention=None):
             hook.remove()
 
 
-@torch.no_grad()
 def score(model, layer, sae, tokens, *, batch_sequences, special_ids):
+    import torch
+
     # All batches have the same context and size. The causal LM shifts labels
     # internally. Special tokens are excluded from interventions and counts only.
     baseline_ce = reconstructed_ce = zero_ce = 0.0
@@ -177,6 +176,11 @@ def score(model, layer, sae, tokens, *, batch_sequences, special_ids):
 
 
 def measure(bundle, profile, *, assets_dir, download):
+    import torch
+    from safetensors import SafetensorError
+    from safetensors.torch import load_file
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
     os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported(including_emulation=False):
         raise ValueError("Qwen eligibility requires a CUDA GPU with native BF16 support")
@@ -222,11 +226,12 @@ def measure(bundle, profile, *, assets_dir, download):
     except SafetensorError as exc:
         raise ValueError("unable to load the local Qwen checkpoint") from exc
     tokens = torch.tensor(ids, device="cuda").reshape(-1, profile["context_tokens"])
-    return score(
-        model,
-        model.model.layers[LAYER],
-        sae,
-        tokens,
-        batch_sequences=profile["batch_sequences"],
-        special_ids=special_ids,
-    )
+    with torch.no_grad():
+        return score(
+            model,
+            model.model.layers[LAYER],
+            sae,
+            tokens,
+            batch_sequences=profile["batch_sequences"],
+            special_ids=special_ids,
+        )

@@ -80,7 +80,6 @@ def test_exported_threshold_controls_masked_activation_counts(tmp_path, monkeypa
 
 
 def test_public_sample_download_is_opt_in_and_checks_bytes(tmp_path, monkeypatch):
-    pytest.importorskip("torch")
     from subnet.lanes.interp_sae import qwen_preflight
 
     data = b"public text"

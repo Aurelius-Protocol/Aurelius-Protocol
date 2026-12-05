@@ -16,12 +16,12 @@ def _qwen_bundle(bundle, policy):
 
 
 def _measure_qwen(bundle, profile, *, assets_dir, download):
+    from .qwen_preflight import measure
+
     try:
-        from .qwen_preflight import measure
+        return measure(bundle, profile, assets_dir=assets_dir, download=download)
     except ImportError as exc:
         raise ValueError("install the subnet[sae-preflight] extra to run Qwen eligibility") from exc
-
-    return measure(bundle, profile, assets_dir=assets_dir, download=download)
 
 
 @dataclass(frozen=True)
