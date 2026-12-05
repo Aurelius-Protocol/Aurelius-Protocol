@@ -37,9 +37,66 @@ SAE-Lens export needs conversion to these names, orientations and inference sema
 | `threshold` | scalar `[]`, nonnegative | F32 |
 | `k` | scalar `[]` | I32 |
 
-Keep training code, optimizer state and logs outside the bundle. The miner does not require
-SAE-Lens, TransformerLens, PyTorch or GPU access. Use [Qwen's pinned model files](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/tree/a09a35458c702b33eeacc393d103063234e8bc28)
+Keep training code, optimizer state and logs outside the bundle. The standard miner tools run
+without SAE-Lens, TransformerLens, PyTorch or GPU access. Use [Qwen's pinned model files](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/tree/a09a35458c702b33eeacc393d103063234e8bc28)
 with your training environment and export finite FP32 weights.
+
+## Local eligibility preflight
+
+`aurelius-sae check` runs the fast bundle check by default. Add `--eligibility` to check
+the bundle and measure its reconstruction, sparsity and anti-collapse gates on a public
+sample. The preflight runs on your machine and needs no wallet, upload, staging, validator
+request or Work Tokens. It uses the same signed lane configuration as the fast check. For a
+fully offline run, set `AURELIUS_CONFIG_SNAPSHOT` to a current, locally saved signed snapshot.
+
+Install the optional dependencies into the miner checkout. Use a Linux CUDA GPU with native
+BF16 support and a driver compatible with your PyTorch build. Allow about 20 GB of disk for the
+model cache plus the checkpoint, and plan for at least 24 GB of available GPU memory. Run time
+depends on the GPU. The preflight runs three forward passes per batch to measure baseline,
+SAE-reconstructed and zero-ablated cross-entropy.
+
+```sh
+uv sync --all-packages --extra bt --extra sae-preflight --no-dev --frozen --python 3.12
+export CENTRAL_API_URL=https://central.aureliusaligned.ai
+
+# Explicitly fetch the pinned public Qwen model and sample on the first run.
+uv run --no-sync aurelius-sae check --lane qwen25_saebench_l19_v1 \
+  --bundle ./my-sae --eligibility --download-assets
+
+uv run --no-sync aurelius-sae check --lane qwen25_saebench_l19_v1 \
+  --bundle ./my-sae --eligibility
+```
+
+The default cache is `~/.cache/aurelius/sae-preflight`. Use `--assets-dir` to choose a different
+location. The profile verifies the public model files and sample sources by SHA-256. The model
+and sample are read from the cache unless `--download-assets` is supplied. Let the check finish
+reading the exported bundle before replacing or updating it.
+
+The [versioned preflight profile](../subnet/src/subnet/lanes/interp_sae/qwen_preflight_v1.json)
+pins `gutenberg-mixed-v1`. It takes an 8,192-token excerpt from each of 16 Project Gutenberg
+plain-text editions spanning fiction, technical writing, philosophy, history and cookery, with
+English, French and Spanish texts. The manifest records each ebook ID, the exact downloaded bytes
+by hash and length, excerpt offset, and the final token fingerprint. The tool strips the Gutenberg
+envelope, encodes with the pinned Qwen tokenizer without adding special tokens, and packs 131,072
+tokens into 128-token contexts. A release-time comparison against the deployed paid eligibility
+draw found zero shared contiguous spans of 64 tokens for this sample version.
+
+Special BOS, padding and EOS IDs are excluded from interventions and feature counts. The SAE
+uses FP32 bias-centered inference and its saved `threshold`. The report gives the number of
+sampled and intervened tokens. Loss recovery is `(zero CE - reconstructed CE) / (zero CE - baseline CE)`.
+Mean L0 is the number of active features per intervened token, and dead-feature fraction is the
+fraction of features that never activated on those tokens.
+
+The signed lane policy revision and profile identify the cutoffs used. Margins are in the same
+units as each metric. Zero is on the inclusive cutoff, positive clears it, and negative misses it.
+Exit code `0` means all public cutoffs were met, `1` means at least one was missed, and `2` means
+the bundle or estimate was unavailable. If the lane or its revision has no installed preflight
+profile, the command reports that explicitly.
+
+The public-sample estimate is **uncalibrated**. Rarely used features can look dead on a shorter
+sample, especially when its topics differ from the paid draw. There are too few paired retained
+measurements around the boundaries to assign a likelihood of passing. The sealed evaluator
+decides paid eligibility.
 
 ## Check, upload and stage
 

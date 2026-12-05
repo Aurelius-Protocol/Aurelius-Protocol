@@ -45,6 +45,14 @@ def main(argv=None):
             selection.add_argument("--slot-id", help="legacy SAE slot ID")
         if name in {"check", "prepare"}:
             command.add_argument("--bundle", required=True, type=Path)
+        if name == "check":
+            command.add_argument(
+                "--eligibility", action="store_true", help="measure local public-sample gates"
+            )
+            command.add_argument(
+                "--download-assets", action="store_true", help="fetch pinned public model and data"
+            )
+            command.add_argument("--assets-dir", type=Path, help="public preflight asset cache")
         if name in {"preview", "prepare"}:
             command.add_argument(
                 "--head",
@@ -81,6 +89,12 @@ def main(argv=None):
     status.add_argument("--attempt-id")
     status.add_argument("--limit", type=int, default=100)
     args = parser.parse_args(argv)
+    if (
+        args.command == "check"
+        and not args.eligibility
+        and (args.download_assets or args.assets_dir)
+    ):
+        parser.error("--download-assets and --assets-dir require --eligibility")
     try:
         if args.command == "status":
             report = status_report(args)
@@ -88,6 +102,19 @@ def main(argv=None):
             entries = load_published_entries()
             if args.command == "lanes":
                 report = lane_report(entries)
+            elif args.command == "check" and args.eligibility:
+                from .eligibility import check_eligibility, no_profile
+
+                if args.lane:
+                    policy = instance_for_lane(entries, args.lane)
+                    report = check_eligibility(
+                        args.bundle,
+                        policy,
+                        assets_dir=args.assets_dir,
+                        download=args.download_assets,
+                    )
+                else:
+                    report = no_profile(slot_id=args.slot_id)
             elif args.lane:
                 policy = require_qwen(instance_for_lane(entries, args.lane))
                 if args.command == "artifact-config":
@@ -97,9 +124,9 @@ def main(argv=None):
             else:
                 report = legacy_report(args, entries)
         print(json.dumps(report, indent=2, sort_keys=True, allow_nan=False))
-        return (
-            2 if report.get("compatible") is False or report.get("status") == "unavailable" else 0
-        )
+        if report.get("compatible") is False or report.get("status") == "unavailable":
+            return 2
+        return 1 if report.get("all_public_cutoffs_met") is False else 0
     except (OSError, ValueError, RuntimeError, KeyError, SchemaUnavailable) as exc:
         print(json.dumps({"status": "unavailable", "error": str(exc)[:500]}))
         return 2

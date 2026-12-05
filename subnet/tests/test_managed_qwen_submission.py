@@ -504,3 +504,73 @@ def test_economics_reports_active_managed_tariff(signed_qwen, weight_status):
             "work_tokens": 10,
         }
     ]
+
+
+@pytest.mark.parametrize("l0, exit_code", [(40, 0), (958.6038876678876, 0), (959, 1)])
+def test_qwen_check_eligibility_is_opt_in(
+    qwen_bundle, signed_qwen, monkeypatch, capsys, l0, exit_code
+):
+    from subnet.lanes.interp_sae import eligibility
+
+    bundle, _ = qwen_bundle
+    selection = ["--lane", "qwen_fixture"]
+    assert miner_cli.main(["artifact-config", *selection]) == 0
+    (bundle / "cfg.json").write_text(capsys.readouterr().out)
+
+    preflight = eligibility._PREFLIGHTS[QWEN_TEMPLATE_ID, QWEN_PROFILE_ID]
+    calls = []
+
+    def measure(path, profile, *, assets_dir, download):
+        calls.append((path, assets_dir, download))
+        return {
+            "reconstruction": 0.36,
+            "mean_l0": l0,
+            "dead_feature_fraction": 0.5,
+            "token_count": 131072,
+            "intervened_token_count": 131000,
+        }
+
+    monkeypatch.setitem(
+        eligibility._PREFLIGHTS,
+        (QWEN_TEMPLATE_ID, QWEN_PROFILE_ID),
+        eligibility.Preflight(preflight.profile_path, preflight.check_bundle, measure),
+    )
+    args = ["check", *selection, "--bundle", str(bundle)]
+    assert miner_cli.main(args) == 0
+    assert json.loads(capsys.readouterr().out)["scope"] == "local_bundle"
+    assert not calls
+
+    assert miner_cli.main([*args, "--eligibility"]) == exit_code
+    report = json.loads(capsys.readouterr().out)
+    assert calls == [(bundle, None, False)]
+    assert report["scope"] == "public_sample_estimate"
+    assert report["lane_policy_revision"] == 2
+    assert report["sample"] == {
+        "version": "gutenberg-mixed-v1",
+        "token_count": 131072,
+        "intervened_token_count": 131000,
+    }
+    assert report["calibration_status"] == "uncalibrated"
+    assert report["paid_eligibility_authority"] == "sealed_evaluator"
+    assert report["all_public_cutoffs_met"] is (exit_code == 0)
+    assert report["metrics"]["reconstruction"]["margin"] == {"above_minimum": 0.0}
+    assert report["metrics"]["dead_feature_fraction"]["margin"] == {"below_maximum": 0.0}
+    assert report["metrics"]["mean_l0"]["margin"] == {
+        "above_minimum": l0 - 40,
+        "below_maximum": 958.6038876678876 - l0,
+    }
+
+
+def test_qwen_check_rejects_lane_policy_without_matching_preflight(
+    signed_qwen, monkeypatch, capsys
+):
+    from subnet.lanes.interp_sae import eligibility
+
+    policy = miner_cli.instance_for_lane(miner_cli.load_published_entries(), "qwen_fixture")
+    monkeypatch.setattr(miner_cli, "instance_for_lane", lambda *_: {**policy, "revision": 3})
+    args = ["check", "--lane", "qwen_fixture", "--bundle", "unused", "--eligibility"]
+    assert miner_cli.main(args) == 2
+    report = json.loads(capsys.readouterr().out)
+    assert report == eligibility.no_profile(
+        lane_id="qwen_fixture", lane_policy_revision=3, scoring_profile_id=QWEN_PROFILE_ID
+    )

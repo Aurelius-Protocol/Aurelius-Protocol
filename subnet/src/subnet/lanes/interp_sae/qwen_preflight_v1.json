@@ -1,0 +1,150 @@
+{
+  "id": "qwen25_l19_public_preflight_v1",
+  "lane_policy_revision": 2,
+  "cutoffs": {
+    "reconstruction": {
+      "minimum": 0.36
+    },
+    "mean_l0": {
+      "minimum": 40,
+      "maximum": 958.6038876678876
+    },
+    "dead_feature_fraction": {
+      "maximum": 0.5
+    }
+  },
+  "context_tokens": 128,
+  "batch_sequences": 4,
+  "model_files": {
+    "config.json": "7463bb0ea78315365e6c6b74de4e73bbcc8359dfb0c5a737584e077d42c0b03c",
+    "generation_config.json": "3a8f9087e486054c8a4a08dae2e5a3ba62e23da212b5b8c08bc42cb983c3459f",
+    "merges.txt": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+    "model-00001-of-00004.safetensors": "a1333e6293854747c481288ea83b348226af178dd565c49b6f9495ba1966aba7",
+    "model-00002-of-00004.safetensors": "f5d25a2772cb825164a2a2c0fb6d51a87e282abf21e4dd75bc5cfb3cd0ea6185",
+    "model-00003-of-00004.safetensors": "8efdec4c1bc12317ae1a38dc42b595ce777738a64deea3fcb8a0a91381bcdfd5",
+    "model-00004-of-00004.safetensors": "1a72d403cdf0c1ec3cb7f289f17b394a01e64394c2e9b3c0f94dbce3faf879bd",
+    "model.safetensors.index.json": "624bf7c47cd12468fdc16e38a47cf4f19e0415b859a223ba3c027eed2f0e1028",
+    "tokenizer.json": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+    "tokenizer_config.json": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583",
+    "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+  },
+  "sample": {
+    "version": "gutenberg-mixed-v1",
+    "tokens_per_source": 8192,
+    "tokens_sha256": "e3ae9e25abd1ca8891440012e31a634646bf6ebcdac4c7d545cf7b36cf51d120",
+    "sources": [
+      {
+        "id": 84,
+        "title": "Frankenstein",
+        "bytes": 448885,
+        "sha256": "2b97b7f8aad508649481d8dd4f6b54f9b965ddb3ba634e9151c815f537b49e42",
+        "offset": 24506
+      },
+      {
+        "id": 1661,
+        "title": "The Adventures of Sherlock Holmes",
+        "bytes": 607606,
+        "sha256": "922e2a12ccb43a4c9544c260b2166c6ad2097aeb5957faeee113f173bb857cd0",
+        "offset": 34382
+      },
+      {
+        "id": 201,
+        "title": "Flatland",
+        "bytes": 227452,
+        "sha256": "03dd4508636e44ab9b37efda856745545f22ea5ace95e2eb16c3ef50307cd9f7",
+        "offset": 12089
+      },
+      {
+        "id": 34815,
+        "title": "Jane's All the World's Aircraft. 1913",
+        "bytes": 744101,
+        "sha256": "a1c46088a902f012d7a4acd580ad3f6b6dc0e8faca7b67372d8b86dad7473ad8",
+        "offset": 55099
+      },
+      {
+        "id": 1342,
+        "title": "Pride and Prejudice",
+        "bytes": 772386,
+        "sha256": "3f6bb9d6f78e0293b56acd4714dd68cb7d6d1d293402031ce9d5a216bcaf9d75",
+        "offset": 42937
+      },
+      {
+        "id": 205,
+        "title": "Walden, and On The Duty Of Civil Disobedience",
+        "bytes": 667957,
+        "sha256": "2d9a76a2e3e8195c69430516ebd33c4d0757a53ad432ff6186b7b794e6fe99f9",
+        "offset": 38369
+      },
+      {
+        "id": 132,
+        "title": "The Art of War",
+        "bytes": 342105,
+        "sha256": "2301ae1ce20875381a316b2fd0ac5ada00f71bacdc732458a11b3674b358e360",
+        "offset": 19739
+      },
+      {
+        "id": 1404,
+        "title": "The Federalist Papers",
+        "bytes": 1186849,
+        "sha256": "0b92fadc9d7afd767eefd27805a20e44417ff26d1fb2f964229f39dcc7b2a65d",
+        "offset": 61829
+      },
+      {
+        "id": 9624,
+        "title": "Directions for Cookery, in its Various Branches",
+        "bytes": 757951,
+        "sha256": "fb4a3f2441938658a850113367fc386b3cc137c8b19fec8515d3966609a667d7",
+        "offset": 45963
+      },
+      {
+        "id": 1228,
+        "title": "On the Origin of Species By Means of Natural Selection",
+        "bytes": 970611,
+        "sha256": "362142cb7c6f90850477520cfe2a62fe423ae92ea8eb6d9cd8b30ddb39de60b9",
+        "offset": 52133
+      },
+      {
+        "id": 17489,
+        "title": "Les misérables Tome I: Fantine",
+        "bytes": 710496,
+        "sha256": "a5de514ba7b9f2e1790e7e259c4e8b7a35ae1d29e4bf9a5f8767039c58b80503",
+        "offset": 51279
+      },
+      {
+        "id": 2000,
+        "title": "Don Quijote",
+        "bytes": 2225777,
+        "sha256": "8a3738c61aa507f2319fad526a886c2de74c17c7ba1d64726c53d3591fa62321",
+        "offset": 164871
+      },
+      {
+        "id": 3300,
+        "title": "An Inquiry into the Nature and Causes of the Wealth of Nations",
+        "bytes": 2468951,
+        "sha256": "e91d52dca43fd0fd69baf7776b00a5d8e74b69675b6b608ca8a0378aaf3ae58d",
+        "offset": 130270
+      },
+      {
+        "id": 2680,
+        "title": "Meditations",
+        "bytes": 425304,
+        "sha256": "6977474f82a39dd88a4af31a59504821658174d33c177732c54357e4d680b96c",
+        "offset": 24494
+      },
+      {
+        "id": 55,
+        "title": "The Wonderful Wizard of Oz",
+        "bytes": 237232,
+        "sha256": "969bffab7740d4d8a0bac332d78bd0152ad4a40a2efc52f06c74a9bb6120be75",
+        "offset": 12736
+      },
+      {
+        "id": 7370,
+        "title": "Second Treatise of Government",
+        "bytes": 338996,
+        "sha256": "720196308ba75205761d1a763f6e42d3fb4bec8f8457a77c181f9df3bcf75eb8",
+        "offset": 18730
+      }
+    ]
+  }
+}

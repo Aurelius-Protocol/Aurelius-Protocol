@@ -12,6 +12,13 @@ dependencies = [
 
 [project.optional-dependencies]
 bt = ["bittensor==11.3.7", "typer==0.29.3"]
+sae-preflight = [
+    "accelerate==1.14.0",
+    "huggingface-hub==1.28.0",
+    "safetensors==0.8.0",
+    "torch==2.13.0",
+    "transformers==5.15.0",
+]
 
 [project.scripts]
 aurelius-miner = "subnet.miner.cli:main"
