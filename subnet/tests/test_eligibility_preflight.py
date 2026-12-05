@@ -1,3 +1,5 @@
+import hashlib
+import io
 import math
 from types import SimpleNamespace
 
@@ -75,3 +77,29 @@ def test_exported_threshold_controls_masked_activation_counts(tmp_path, monkeypa
     assert changed["mean_l0"] == 1.0
     assert changed["dead_feature_fraction"] == 2 / 3
     assert changed["reconstruction"] != kept["reconstruction"]
+
+
+def test_public_sample_download_is_opt_in_and_checks_bytes(tmp_path, monkeypatch):
+    pytest.importorskip("torch")
+    from subnet.lanes.interp_sae import qwen_preflight
+
+    data = b"public text"
+    source = {"id": 1, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    requested = []
+
+    def download(url, *, timeout):
+        requested.append(url)
+        return io.BytesIO(data)
+
+    monkeypatch.setattr(qwen_preflight, "urlopen", download)
+    with pytest.raises(ValueError, match="--download-assets"):
+        qwen_preflight._source_bytes(tmp_path, source, download=False)
+    assert not requested
+
+    with pytest.raises(ValueError, match="failed byte verification"):
+        qwen_preflight._source_bytes(tmp_path, {**source, "sha256": "0" * 64}, download=True)
+    assert not (tmp_path / "sample" / "1.txt").exists()
+
+    assert qwen_preflight._source_bytes(tmp_path, source, download=True) == data
+    assert qwen_preflight._source_bytes(tmp_path, source, download=False) == data
+    assert len(requested) == 2
