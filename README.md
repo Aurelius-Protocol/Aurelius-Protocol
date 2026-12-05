@@ -266,6 +266,9 @@ Run `aurelius-miner <command> --help` for all options.
 `aurelius-sae-stage` for Qwen. The OLMo equivalents use `--slot-id`. Both competitions share
 the local journal and `aurelius-sae status --accounting`.
 
+Add `--eligibility` to the Qwen bundle check to measure the three eligibility gates locally
+on a versioned public sample. See the [Qwen preflight guide](lanes/qwen25.md#local-eligibility-preflight).
+
 ## Troubleshooting
 
 | Symptom | What to check |
