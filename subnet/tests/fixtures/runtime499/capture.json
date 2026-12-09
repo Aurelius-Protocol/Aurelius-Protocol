@@ -1,0 +1,265 @@
+{
+  "activation_block": 9679903,
+  "block_hash": "0x0ed2cc654f335c26c0b2aa9edd157100846ff50f477a75130f68aa43e434a6d4",
+  "captured_at": "2026-12-09T21:31:30.776558+00:00",
+  "code_bytes": 2990395,
+  "code_sha256": "293322360e0ba0c5e83fcb697efa44a2e80bcb20da730e603e47ebb53771d3be",
+  "code_storage_hash": "0x394fd5613fb6a726d1c9814e71db722921d5ecffc91bc815a0e8cfbf28a5789c",
+  "corroborating_endpoints": [
+    "bittensor-finney.api.onfinality.io",
+    "archive.chain.opentensor.ai"
+  ],
+  "genesis_hash": "0x2f0555cc76fc2840a25a6ea3b9637146806f1f44b090c175ffde2a7e5ab36c03",
+  "height": 9687296,
+  "metadata_bytes": 413082,
+  "metadata_sha256": "53a8711bef00dc0def175e936b1d75b6f6c17d33dfa15b454d24a0ac75598b22",
+  "parent_hash": "0x26649c6c585b17e6b025dc9ccea0291c599315b95c483443b45448e542dd650b",
+  "parent_runtime": {
+    "apis": [
+      [
+        "0xdf6acb689907609b",
+        5
+      ],
+      [
+        "0x37e397fc7c91f5e4",
+        2
+      ],
+      [
+        "0x40fe3ad401f8959a",
+        6
+      ],
+      [
+        "0xfbc577b9d747efd6",
+        1
+      ],
+      [
+        "0xd2bc9897eed08f15",
+        3
+      ],
+      [
+        "0xf78b278be53f454c",
+        2
+      ],
+      [
+        "0xdd718d5cc53262d4",
+        1
+      ],
+      [
+        "0xab3c0572291feb8b",
+        1
+      ],
+      [
+        "0xed99c5acb25eedf5",
+        3
+      ],
+      [
+        "0xbc9d89904f5b923f",
+        1
+      ],
+      [
+        "0x37c8bb1350a9a2a8",
+        4
+      ],
+      [
+        "0xf3ff14d5ab527059",
+        3
+      ],
+      [
+        "0x582211f65bb14b89",
+        6
+      ],
+      [
+        "0xe65b00e46cedd0aa",
+        2
+      ],
+      [
+        "0x68b66ba122c93fa7",
+        2
+      ],
+      [
+        "0x42e62be4a39e5b60",
+        1
+      ],
+      [
+        "0x806df4ccaa9ed485",
+        1
+      ],
+      [
+        "0x8375104b299b74c5",
+        4
+      ],
+      [
+        "0x5d1fbfbe852f2807",
+        1
+      ],
+      [
+        "0xc6886e2f8e598b0a",
+        2
+      ],
+      [
+        "0x43580abff6baab45",
+        5
+      ],
+      [
+        "0x292808ec5d0c890b",
+        3
+      ],
+      [
+        "0xc0de4984d112f3b4",
+        1
+      ],
+      [
+        "0xcbca25e39f142387",
+        2
+      ],
+      [
+        "0xa8b093e6508d9e9c",
+        1
+      ],
+      [
+        "0x1c4585bd5c707202",
+        1
+      ]
+    ],
+    "authoringVersion": 1,
+    "implName": "node-subtensor",
+    "implVersion": 1,
+    "specName": "node-subtensor",
+    "specVersion": 499,
+    "stateVersion": 1,
+    "systemVersion": 1,
+    "transactionVersion": 2
+  },
+  "providers": [
+    {
+      "code_sha256": "293322360e0ba0c5e83fcb697efa44a2e80bcb20da730e603e47ebb53771d3be",
+      "endpoint": "bittensor-finney.api.onfinality.io",
+      "finalized_height": 9687303,
+      "metadata_sha256": "53a8711bef00dc0def175e936b1d75b6f6c17d33dfa15b454d24a0ac75598b22"
+    },
+    {
+      "code_sha256": "293322360e0ba0c5e83fcb697efa44a2e80bcb20da730e603e47ebb53771d3be",
+      "endpoint": "archive.chain.opentensor.ai",
+      "finalized_height": 9687303,
+      "metadata_sha256": "53a8711bef00dc0def175e936b1d75b6f6c17d33dfa15b454d24a0ac75598b22"
+    }
+  ],
+  "runtime": {
+    "apis": [
+      [
+        "0xdf6acb689907609b",
+        5
+      ],
+      [
+        "0x37e397fc7c91f5e4",
+        2
+      ],
+      [
+        "0x40fe3ad401f8959a",
+        6
+      ],
+      [
+        "0xfbc577b9d747efd6",
+        1
+      ],
+      [
+        "0xd2bc9897eed08f15",
+        3
+      ],
+      [
+        "0xf78b278be53f454c",
+        2
+      ],
+      [
+        "0xdd718d5cc53262d4",
+        1
+      ],
+      [
+        "0xab3c0572291feb8b",
+        1
+      ],
+      [
+        "0xed99c5acb25eedf5",
+        3
+      ],
+      [
+        "0xbc9d89904f5b923f",
+        1
+      ],
+      [
+        "0x37c8bb1350a9a2a8",
+        4
+      ],
+      [
+        "0xf3ff14d5ab527059",
+        3
+      ],
+      [
+        "0x582211f65bb14b89",
+        6
+      ],
+      [
+        "0xe65b00e46cedd0aa",
+        2
+      ],
+      [
+        "0x68b66ba122c93fa7",
+        2
+      ],
+      [
+        "0x42e62be4a39e5b60",
+        1
+      ],
+      [
+        "0x806df4ccaa9ed485",
+        1
+      ],
+      [
+        "0x8375104b299b74c5",
+        4
+      ],
+      [
+        "0x5d1fbfbe852f2807",
+        1
+      ],
+      [
+        "0xc6886e2f8e598b0a",
+        2
+      ],
+      [
+        "0x43580abff6baab45",
+        5
+      ],
+      [
+        "0x292808ec5d0c890b",
+        3
+      ],
+      [
+        "0xc0de4984d112f3b4",
+        1
+      ],
+      [
+        "0xcbca25e39f142387",
+        2
+      ],
+      [
+        "0xa8b093e6508d9e9c",
+        1
+      ],
+      [
+        "0x1c4585bd5c707202",
+        1
+      ]
+    ],
+    "authoringVersion": 1,
+    "implName": "node-subtensor",
+    "implVersion": 1,
+    "specName": "node-subtensor",
+    "specVersion": 499,
+    "stateVersion": 1,
+    "systemVersion": 1,
+    "transactionVersion": 2
+  },
+  "upstream_commit": "3efc1d78cd9f64f8e27a40cada82669295782f5f",
+  "upstream_release": "https://github.com/RaoFoundation/subtensor/releases/tag/v499"
+}
