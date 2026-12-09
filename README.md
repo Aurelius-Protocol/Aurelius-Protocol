@@ -61,6 +61,8 @@ cp .env.example .env
 set -a
 . ./.env
 set +a
+export AURELIUS_RUNTIME_SPEC_PIN=499
+export AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN=2
 umask 077
 mkdir -p "$AURELIUS_MINER_DATA" "$AURELIUS_AXON_PUBLISH_STATE_DIR" \
   "$(dirname "$AURELIUS_BITTENSOR_NONCE_DB")" "$(dirname "$AURELIUS_MINER_JOURNAL")"
