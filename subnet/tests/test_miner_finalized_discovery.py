@@ -207,6 +207,7 @@ def test_read_only_restart_reaches_listener_without_publication(monkeypatch, tmp
         hotkey=SimpleNamespace(ss58_address="hotkey"),
         coldkeypub=SimpleNamespace(ss58_address="coldkey"),
     )
+
     def admit(_rpc, snapshot, **_kw):
         events.append("admitted")
         return snapshot
