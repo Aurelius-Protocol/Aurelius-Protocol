@@ -1063,7 +1063,7 @@ def _refresh_finalized_permits(
     )
     admitted_read = discovery is not None and off_pin
     if admitted_read:
-        discovery.admit(
+        snapshot = discovery.admit(
             rpc, snapshot, expected_chain=expected_chain, expected_genesis=expected_genesis
         )
     else:

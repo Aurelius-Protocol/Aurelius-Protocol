@@ -17,7 +17,7 @@ from urllib.request import HTTPRedirectHandler, build_opener
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from subnet.bittensor_v11 import FinalizedRpc
+from subnet.bittensor_v11 import FinalizedChainSnapshot, FinalizedRpc
 from subnet.shared.canonicalization import canonical_bytes, parse_canonical_json
 
 PROFILE = "metagraph-v11-v1"
@@ -25,6 +25,7 @@ CHANNEL = "stable-mainnet"
 MAX_CATALOG_BYTES = 1_048_576
 MAX_VALIDITY_SECONDS = 604_800
 MAX_RPC_HEAD_LAG = 64
+_U64_MAX = (1 << 64) - 1
 CODE_KEY = "0x3a636f6465"
 DOMAIN = b"aurelius/runtime-maintenance/v1\nmanifest\n"
 _ROOT_FIELDS = {"schema_version", "version", "expires_at", "threshold", "keys"}
@@ -184,7 +185,7 @@ def _grant(body, identity, *, height: int, bundle: str) -> None:
             and _integer(item.get("spec_version"), 1)
             and _integer(item.get("transaction_version"), 1)
             and _integer(start, 1, height)
-            and _integer(end, height)
+            and _integer(end, height, _U64_MAX)
             and _integer(item.get("activation_block"), 0, start - 1)
             and item["activation_block"] + 1 == start
             and _hex(item["evidence_sha256"])
@@ -329,9 +330,11 @@ class FinalizedDiscovery:
             **self._digests[key],
         }
 
-    def admit(self, primary, snapshot, *, expected_chain: str, expected_genesis: str) -> None:
+    def admit(
+        self, primary, snapshot, *, expected_chain: str, expected_genesis: str
+    ) -> FinalizedChainSnapshot:
         try:
-            self._admit(primary, snapshot, expected_chain, expected_genesis)
+            return self._admit(primary, snapshot, expected_chain, expected_genesis)
         except DiscoveryUnavailable:
             raise
         except Exception:
@@ -343,40 +346,50 @@ class FinalizedDiscovery:
             _catalog_bytes(self.catalog_url), self.root, genesis=expected_genesis, now=now
         )
         _remember_sequence(self.state_path, body["sequence"], _digest(body))
-        _require(
-            snapshot.genesis_hash == expected_genesis
-            and snapshot.chain == expected_chain
-            and _hex(snapshot.head_hash, prefix="0x")
-            and _integer(snapshot.block_number, 1),
-            "discovery_chain_identity",
-        )
         other = self.secondary.snapshot()
+        for head in (snapshot, other):
+            _require(
+                head.genesis_hash == expected_genesis
+                and head.chain == expected_chain
+                and _hex(head.head_hash, prefix="0x")
+                and _integer(head.block_number, 1, _U64_MAX),
+                "discovery_chain_identity",
+            )
         _require(
-            other.chain == expected_chain
-            and other.genesis_hash == expected_genesis
-            and snapshot.block_number
-            <= other.block_number
-            <= snapshot.block_number + MAX_RPC_HEAD_LAG,
+            abs(snapshot.block_number - other.block_number) <= MAX_RPC_HEAD_LAG,
             "discovery_finality",
         )
+        _require(
+            snapshot.block_number != other.block_number or snapshot.head_hash == other.head_hash,
+            "discovery_finality",
+        )
+        common = min((snapshot, other), key=lambda head: head.block_number)
         first = None
         for rpc in (primary, self.secondary):
-            block = snapshot.head_hash
+            block = common.head_hash
             header = rpc.call("chain_getHeader", [block])
             parent = header["parentHash"]
             _require(
-                rpc.call("chain_getBlockHash", [snapshot.block_number]) == block
+                int(header["number"], 16) == common.block_number
+                and rpc.call("chain_getBlockHash", [common.block_number]) == block
                 and _hex(parent, prefix="0x")
-                and rpc.call("chain_getBlockHash", [snapshot.block_number - 1]) == parent,
+                and rpc.call("chain_getBlockHash", [common.block_number - 1]) == parent,
                 "discovery_block_not_canonical",
             )
             observed = self._identity(rpc, block)
             _require(
                 observed == self._identity(rpc, parent)
-                and observed["spec_version"] == snapshot.runtime_spec_version
-                and observed["transaction_version"] == snapshot.transaction_version
+                and observed["spec_version"] == common.runtime_spec_version
+                and observed["transaction_version"] == common.transaction_version
                 and (first is None or observed == first),
                 "discovery_runtime_disagreement",
             )
             first = observed
-        _grant(body, first, height=snapshot.block_number, bundle=self.bundle)
+        if common is not snapshot:
+            # A slower witness must not let the primary cross into a different runtime.
+            _require(
+                self._identity(primary, snapshot.head_hash) == first,
+                "discovery_runtime_disagreement",
+            )
+        _grant(body, first, height=common.block_number, bundle=self.bundle)
+        return common

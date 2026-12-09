@@ -15,6 +15,7 @@ pytestmark = pytest.mark.shared
 GENESIS = "0x" + "11" * 32
 BLOCK = "0x" + "22" * 32
 PARENT = "0x" + "33" * 32
+EARLIER = "0x" + "77" * 32
 HEIGHT = 5000
 NOW = 1400
 CODE = b"runtime code"
@@ -24,20 +25,27 @@ BUNDLE = "44" * 32
 
 class Provider:
     def __init__(self, *, parent_spec=499, finalized_height=HEIGHT, genesis=GENESIS):
+        self.hashes = {HEIGHT: BLOCK, HEIGHT - 1: PARENT, HEIGHT - 2: EARLIER}
         self.parent_spec = parent_spec
         self.finalized_height = finalized_height
         self.genesis = genesis
 
     def snapshot(self):
         return FinalizedChainSnapshot(
-            BLOCK, self.finalized_height, self.genesis, "Bittensor", 499, 2
+            self.hashes.get(self.finalized_height, BLOCK),
+            self.finalized_height,
+            self.genesis,
+            "Bittensor",
+            499,
+            2,
         )
 
     def call(self, method, args):
         if method == "chain_getHeader":
-            return {"parentHash": PARENT}
+            height = next(height for height, block in self.hashes.items() if block == args[0])
+            return {"parentHash": self.hashes[height - 1], "number": hex(height)}
         if method == "chain_getBlockHash":
-            return BLOCK if args == [HEIGHT] else PARENT
+            return self.hashes[args[0]]
         if method == "state_getRuntimeVersion":
             return {
                 "specVersion": self.parent_spec if args == [PARENT] else 499,
@@ -71,7 +79,7 @@ def catalog(monkeypatch, tmp_path):
         "metadata_sha256": hashlib.sha256(METADATA).hexdigest(),
         "activation_block": HEIGHT - 2,
         "execution_from": HEIGHT - 1,
-        "execution_through": HEIGHT + 10,
+        "execution_through": (1 << 64) - 1,
         "capabilities": {"discovery": subject.PROFILE},
         "dependencies_sha256": BUNDLE,
         "evidence_sha256": "55" * 32,
@@ -153,7 +161,7 @@ def test_read_admission_refuses_invalid_evidence(catalog, monkeypatch, fault):
     if fault == "parent":
         secondary.parent_spec = 498
     if fault == "finality":
-        secondary.finalized_height = HEIGHT - 1
+        secondary.finalized_height = HEIGHT - subject.MAX_RPC_HEAD_LAG - 1
     if fault == "bad_signature":
         original = sign(body)
         monkeypatch.setattr(
@@ -167,6 +175,30 @@ def test_read_admission_refuses_invalid_evidence(catalog, monkeypatch, fault):
         )
 
 
+def test_read_admission_uses_latest_shared_height_without_crossing_the_primary_runtime(catalog):
+    client, _, _, _ = catalog
+    primary = Provider()
+    secondary = Provider(finalized_height=HEIGHT - 1)
+    discovery = client(secondary)
+
+    def admit():
+        return discovery.admit(
+            primary, primary.snapshot(), expected_chain="Bittensor", expected_genesis=GENESIS
+        )
+
+    assert admit() == secondary.snapshot()
+    call = primary.call
+
+    def upgraded_tip(method, args):
+        if method == "state_getRuntimeVersion" and args == [BLOCK]:
+            return {"specVersion": 500, "transactionVersion": 2}
+        return call(method, args)
+
+    primary.call = upgraded_tip
+    with pytest.raises(subject.DiscoveryUnavailable, match="runtime_disagreement"):
+        admit()
+
+
 def test_read_only_restart_reaches_listener_without_publication(monkeypatch, tmp_path):
     class Started(Exception):
         pass
@@ -175,8 +207,12 @@ def test_read_only_restart_reaches_listener_without_publication(monkeypatch, tmp
         hotkey=SimpleNamespace(ss58_address="hotkey"),
         coldkeypub=SimpleNamespace(ss58_address="coldkey"),
     )
+    def admit(_rpc, snapshot, **_kw):
+        events.append("admitted")
+        return snapshot
+
     discovery = SimpleNamespace(
-        admit=lambda *_a, **_kw: events.append("admitted"),
+        admit=admit,
         close=lambda: None,
     )
     rpc = Provider()
@@ -250,7 +286,7 @@ def test_read_admission_refreshes_permits_only_for_the_unchanged_axon(monkeypatc
     on_chain = {"hotkey_ss58": "miner", "port": 8092}
     monkeypatch.setattr(axon_serve, "_require_sdk_block_info", lambda *a, **kw: None)
     monkeypatch.setattr(axon_serve, "_published_axon", lambda *a: on_chain)
-    admission = SimpleNamespace(admit=lambda *a, **kw: None)
+    admission = SimpleNamespace(admit=lambda _rpc, snapshot, **kw: snapshot)
 
     def refresh():
         return axon_serve._refresh_finalized_permits(
