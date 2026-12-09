@@ -93,7 +93,40 @@ def test_runtime497_metadata_attribution():
         assert provider["code_storage_hash"] == CODE_STORAGE_HASH
 
 
-@pytest.fixture(scope="module", params=[497, 498])
+def test_runtime499_metadata_attribution():
+    fixture = FIXTURES / "runtime499"
+    raw = (fixture / "metadata.scale").read_bytes()
+    capture = json.loads((fixture / "capture.json").read_text())
+    assert raw[:5] == b"meta\x0e"
+    assert len(raw) == capture["metadata_bytes"] == 413082
+    assert (
+        hashlib.sha256(raw).hexdigest()
+        == capture["metadata_sha256"]
+        == "53a8711bef00dc0def175e936b1d75b6f6c17d33dfa15b454d24a0ac75598b22"
+    )
+    assert capture["height"] == 9687296
+    assert capture["block_hash"] == (
+        "0x0ed2cc654f335c26c0b2aa9edd157100846ff50f477a75130f68aa43e434a6d4"
+    )
+    assert capture["code_storage_hash"] == (
+        "0x394fd5613fb6a726d1c9814e71db722921d5ecffc91bc815a0e8cfbf28a5789c"
+    )
+    assert capture["runtime"] == capture["parent_runtime"]
+    assert capture["runtime"]["specVersion"] == 499
+    assert capture["runtime"]["transactionVersion"] == 2
+    providers = capture["providers"]
+    assert len({provider["endpoint"] for provider in providers}) == len(providers) == 2
+    for provider in providers:
+        assert provider["finalized_height"] >= capture["height"]
+        assert provider["metadata_sha256"] == capture["metadata_sha256"]
+        assert (
+            provider["code_sha256"]
+            == capture["code_sha256"]
+            == "293322360e0ba0c5e83fcb697efa44a2e80bcb20da730e603e47ebb53771d3be"
+        )
+
+
+@pytest.fixture(scope="module", params=[497, 498, 499])
 def independent(request):
     path = FIXTURES / f"runtime{request.param}" / "metadata.scale"
     return request.param, path, decoded(path)
@@ -194,4 +227,4 @@ def test_sn37_endpoints_match_independent_and_native_codecs(independent, port):
 
 
 def test_serve_axon_explicitly_reviewed():
-    assert {497, 498} <= axon_serve._REVIEWED_SERVE_AXON_RUNTIME_SPECS
+    assert {497, 498, 499} <= axon_serve._REVIEWED_SERVE_AXON_RUNTIME_SPECS

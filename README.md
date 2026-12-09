@@ -61,6 +61,8 @@ cp .env.example .env
 set -a
 . ./.env
 set +a
+export AURELIUS_RUNTIME_SPEC_PIN=499
+export AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN=2
 umask 077
 mkdir -p "$AURELIUS_MINER_DATA" "$AURELIUS_AXON_PUBLISH_STATE_DIR" \
   "$(dirname "$AURELIUS_BITTENSOR_NONCE_DB")" "$(dirname "$AURELIUS_MINER_JOURNAL")"
@@ -68,8 +70,10 @@ chmod 700 "$AURELIUS_AXON_PUBLISH_STATE_DIR"
 aurelius-miner serve --netuid "$NETUID" --port 8091
 ```
 
-- When upgrading an existing install, set `AURELIUS_RUNTIME_SPEC_PIN=498` and
-  `AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN=2` in the serving environment and restart the miner.
+- When upgrading an existing install, set `AURELIUS_RUNTIME_SPEC_PIN=499` and
+  `AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN=2` in the serving environment. Preserve your
+  previous Axon journal and reconcile any pending publication before switching
+  `AURELIUS_AXON_PUBLISH_STATE_DIR` to the new runtime directory and restarting the miner.
 - Allow inbound **TCP 8091**. Behind NAT, forward your advertised port to it. Keep port **8092**
   (local health check) private.
 - The first `serve` or `fund` shows the [incentive terms](INCENTIVES.md) and asks you to confirm
@@ -95,9 +99,9 @@ task and window the validator requests.
 
 ## 4. Fund evaluations
 
-`fund` supports mainnet runtime 498 (transaction version 2) and retains the reviewed
-475/477/479/481/488/497 profiles for older funding evidence. It checks the exact code and metadata
-against the server's funding terms before unlocking or sending. Unknown runtimes refuse.
+`fund` has reviewed profiles through runtime 498 (transaction version 2). It checks the
+exact code and metadata against the server's funding terms before unlocking or sending.
+Funding on runtime 499 requires a separate review.
 
 Evaluations are paid in work-tokens (WT), bought with subnet 37 alpha. Run `fund` on your
 **wallet machine**; the coldkey must own your registered hotkey.
@@ -228,7 +232,7 @@ as shown above.
 `AURELIUS_AXON_EXPECTED_GENESIS_HASH`, `AURELIUS_REQUIRE_HOTKEY_ONLY_WALLET` and
 `AURELIUS_MINER_HTTP_PORT`.
 
-`AURELIUS_RUNTIME_SPEC_PIN` (`498`) and `AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN` (`2`) must
+`AURELIUS_RUNTIME_SPEC_PIN` (`499`) and `AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN` (`2`) must
 match the [finalized chain runtime](lanes/lane1.md#read-the-finalized-chain-head). After a chain upgrade, update this repository and its pins together; the miner refuses a mismatch.
 
 ### Optional
