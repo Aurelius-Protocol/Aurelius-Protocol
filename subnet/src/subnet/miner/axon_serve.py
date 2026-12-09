@@ -1093,7 +1093,8 @@ def _refresh_finalized_permits(
     ):
         raise AxonPublishError("typed metagraph differs from requested netuid or finalized block")
     if admitted_read and (
-        expected_axon is None or _published_axon(metagraph, expected_axon["hotkey_ss58"]) != expected_axon
+        expected_axon is None
+        or _published_axon(metagraph, expected_axon["hotkey_ss58"]) != expected_axon
     ):
         raise AxonPublishError("read admission requires the exact previously published Axon")
     hotkeys = _permitted_validators_from_metagraph(metagraph)
@@ -1164,9 +1165,7 @@ def _require_readable_publication(state_dir, expected_axon, *, chain, genesis, n
         **identity["axon"],
     }
     permitted_names = {
-        f"{kind}-{index}.json"
-        for kind in _ATTEMPT_JOURNAL_KINDS
-        for index in range(1, attempt + 1)
+        f"{kind}-{index}.json" for kind in _ATTEMPT_JOURNAL_KINDS for index in range(1, attempt + 1)
     } | {"finalized.json"}
     if (
         terminal != closed
@@ -2341,7 +2340,9 @@ def serve_axon_forever(*, netuid: int, port: int = 8091) -> None:
                 state_directory=data_dir(),
             )
         except (OSError, ValueError) as error:
-            print(f"[miner:btauth] read admission configuration unavailable: {type(error).__name__}")
+            print(
+                f"[miner:btauth] read admission configuration unavailable: {type(error).__name__}"
+            )
         expected_axon = _existing_axon_identity(wallet, external_ip, external_port)
         chain = os.environ["AURELIUS_AXON_EXPECTED_CHAIN_NAME"]
         genesis = os.environ["AURELIUS_AXON_EXPECTED_GENESIS_HASH"].lower()

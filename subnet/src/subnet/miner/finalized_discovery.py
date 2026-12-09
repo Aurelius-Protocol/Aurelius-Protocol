@@ -112,9 +112,7 @@ def _root(root, now: int) -> dict:
         and 1 <= len(keys) <= 16
         and _integer(root["threshold"], 1, len(keys))
         and all(
-            _hex(key_id)
-            and _hex(key)
-            and hashlib.sha256(bytes.fromhex(key)).hexdigest() == key_id
+            _hex(key_id) and _hex(key) and hashlib.sha256(bytes.fromhex(key)).hexdigest() == key_id
             for key_id, key in keys.items()
         ),
         "discovery_root_keys",
@@ -225,7 +223,9 @@ def _remember_sequence(path: Path, sequence: int, digest: str) -> None:
                 "(slot INTEGER PRIMARY KEY CHECK(slot = 1), sequence INTEGER, digest TEXT)"
             )
             db.execute("BEGIN IMMEDIATE")
-            previous = db.execute("SELECT sequence, digest FROM recent_catalog WHERE slot=1").fetchone()
+            previous = db.execute(
+                "SELECT sequence, digest FROM recent_catalog WHERE slot=1"
+            ).fetchone()
             _require(
                 previous is None or sequence > previous[0] or previous == (sequence, digest),
                 "discovery_catalog_rollback",
@@ -354,7 +354,9 @@ class FinalizedDiscovery:
         _require(
             other.chain == expected_chain
             and other.genesis_hash == expected_genesis
-            and snapshot.block_number <= other.block_number <= snapshot.block_number + MAX_RPC_HEAD_LAG,
+            and snapshot.block_number
+            <= other.block_number
+            <= snapshot.block_number + MAX_RPC_HEAD_LAG,
             "discovery_finality",
         )
         first = None

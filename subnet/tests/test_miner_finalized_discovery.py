@@ -29,7 +29,9 @@ class Provider:
         self.genesis = genesis
 
     def snapshot(self):
-        return FinalizedChainSnapshot(BLOCK, self.finalized_height, self.genesis, "Bittensor", 499, 2)
+        return FinalizedChainSnapshot(
+            BLOCK, self.finalized_height, self.genesis, "Bittensor", 499, 2
+        )
 
     def call(self, method, args):
         if method == "chain_getHeader":
@@ -94,7 +96,9 @@ def catalog(monkeypatch, tmp_path):
 
     def sign(candidate):
         preimage = subject.DOMAIN + subject._digest(candidate).encode("ascii")
-        return canonical_bytes({"body": candidate, "signatures": {key_id: key.sign(preimage).hex()}})
+        return canonical_bytes(
+            {"body": candidate, "signatures": {key_id: key.sign(preimage).hex()}}
+        )
 
     monkeypatch.setattr(subject.time, "time", lambda: NOW)
     monkeypatch.setattr(subject, "installed_bundle_sha256", lambda: BUNDLE)
@@ -153,7 +157,8 @@ def test_read_admission_refuses_invalid_evidence(catalog, monkeypatch, fault):
     if fault == "bad_signature":
         original = sign(body)
         monkeypatch.setattr(
-            subject, "_catalog_bytes",
+            subject,
+            "_catalog_bytes",
             lambda _url: original.replace(b'"sequence":1', b'"sequence":2'),
         )
     with pytest.raises(subject.DiscoveryUnavailable):
@@ -206,7 +211,8 @@ def test_read_only_restart_reaches_listener_without_publication(monkeypatch, tmp
     monkeypatch.setattr(axon_serve, "FinalizedRpc", lambda *a: rpc)
     monkeypatch.setattr(axon_serve.FinalizedDiscovery, "configured", lambda **kw: discovery)
     monkeypatch.setattr(
-        axon_serve.AxonEndpointPolicy, "build",
+        axon_serve.AxonEndpointPolicy,
+        "build",
         lambda **kw: SimpleNamespace(require=lambda ip: ip),
     )
     monkeypatch.setattr(axon_serve, "_require_sdk_block_info", lambda *a, **kw: None)
