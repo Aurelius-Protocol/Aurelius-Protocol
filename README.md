@@ -97,6 +97,25 @@ minimum of 90 seconds.
 The miner resumes normal query handling after a successful refresh. Stage a candidate for the
 task and window the validator requests.
 
+### Optional read-only runtime admission
+
+To keep serving an already-published Axon across a compatible Finney upgrade, point
+`AURELIUS_AXON_DISCOVERY_CONFIG` at a local JSON file with three fields:
+
+- `root` holds the trusted catalog root and its public verification keys.
+- `catalog_url` names the signed mainnet catalog over HTTPS. An in-cluster deployment
+  may use HTTP for a `.svc.cluster.local` mirror.
+- `corroborating_rpc` names an independent WSS Finney provider.
+
+The catalog must grant `metagraph-v11-v1` to the exact installed miner bundle. To get
+that bundle fingerprint, call `installed_bundle_sha256()` from
+`subnet.miner.finalized_discovery` in the miner's environment. Keep the miner data
+directory private and preserve its catalog sequence database across restarts.
+
+With an applicable grant, the miner verifies its existing Axon and validator permits
+at the same corroborated finalized block. Axon publication, pending submission
+recovery and funding continue to require their exact reviewed runtime.
+
 ## 4. Fund evaluations
 
 `fund` has reviewed profiles through runtime 498 (transaction version 2). It checks the

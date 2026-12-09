@@ -70,6 +70,8 @@ from subnet.miner.evidence_reader import (
     canonical_json_bytes,
     read_json_evidence,
 )
+from subnet.miner.finalized_discovery import FinalizedDiscovery
+from subnet.miner.staging import data_dir
 from subnet.miner.prepared_extrinsic import (
     MAX_PREPARED_ATTEMPTS,
     decoded_scan_candidate,
@@ -1048,15 +1050,31 @@ def _refresh_finalized_permits(
     expected_chain: str,
     expected_genesis: str,
     runtime_pin: int,
+    transaction_pin: int | None = None,
+    discovery: FinalizedDiscovery | None = None,
+    expected_axon: dict | None = None,
+    snapshot=None,
 ):
-    """Atomically install a permit set only after one fully pinned finalized SDK read."""
+    """Install permits after a finalized SDK read within the applicable authority."""
 
-    snapshot = _validate_finalized_snapshot(
-        rpc.snapshot(),
-        expected_chain=expected_chain,
-        expected_genesis=expected_genesis,
-        runtime_pin=runtime_pin,
+    snapshot = rpc.snapshot() if snapshot is None else snapshot
+    off_pin = snapshot.runtime_spec_version != runtime_pin or (
+        transaction_pin is not None and snapshot.transaction_version != transaction_pin
     )
+    admitted_read = discovery is not None and off_pin
+    if admitted_read:
+        discovery.admit(
+            rpc, snapshot, expected_chain=expected_chain, expected_genesis=expected_genesis
+        )
+    else:
+        _validate_finalized_snapshot(
+            snapshot,
+            expected_chain=expected_chain,
+            expected_genesis=expected_genesis,
+            runtime_pin=runtime_pin,
+        )
+        if off_pin:
+            raise AxonPublishError("permit refresh found another transaction version")
     _require_sdk_block_info(
         subtensor,
         endpoint=endpoint,
@@ -1074,9 +1092,93 @@ def _refresh_finalized_permits(
         or getattr(metagraph, "block", None) != snapshot.block_number
     ):
         raise AxonPublishError("typed metagraph differs from requested netuid or finalized block")
+    if admitted_read and (
+        expected_axon is None or _published_axon(metagraph, expected_axon["hotkey_ss58"]) != expected_axon
+    ):
+        raise AxonPublishError("read admission requires the exact previously published Axon")
     hotkeys = _permitted_validators_from_metagraph(metagraph)
     registered.install_finalized(hotkeys, snapshot.block_number, snapshot.head_hash)
     return snapshot
+
+
+def _published_axon(metagraph, hotkey):
+    neuron = metagraph.by_hotkey(hotkey)
+    if neuron is None:
+        return None
+    endpoint = parse_published_endpoint(neuron.axon)
+    raw_axons = getattr(metagraph, "raw", {}).get("axons")
+    raw = (
+        raw_axons[neuron.uid]
+        if isinstance(raw_axons, list) and 0 <= neuron.uid < len(raw_axons)
+        else None
+    )
+    fields = raw if isinstance(raw, dict) else {}
+    return {
+        "hotkey_ss58": neuron.hotkey,
+        "coldkey_ss58": neuron.coldkey,
+        "ip": endpoint.ip if endpoint else None,
+        "port": endpoint.port if endpoint else None,
+        **{
+            name: fields.get(name)
+            for name in ("version", "ip_type", "protocol", "placeholder1", "placeholder2")
+        },
+    }
+
+
+def _existing_axon_identity(wallet, ip, port):
+    return {
+        "hotkey_ss58": str(wallet.hotkey.ss58_address),
+        "coldkey_ss58": str(wallet.coldkeypub.ss58_address),
+        "version": 1,
+        "ip": ip,
+        "port": port,
+        "ip_type": ipaddress.ip_address(ip).version,
+        "protocol": 4,
+        "placeholder1": 0,
+        "placeholder2": 0,
+    }
+
+
+def _require_readable_publication(state_dir, expected_axon, *, chain, genesis, netuid):
+    """A read-only restart must never step over an unresolved publication claim."""
+    entries = {path.name for path in state_dir.iterdir()}
+    if not entries:
+        return
+    if "finalized.json" not in entries:
+        raise AxonPublishError("pending Axon publication requires exact-runtime recovery")
+    terminal = _strict_json_object(state_dir / "finalized.json")
+    identity = terminal["identity"]
+    observation = terminal["observation"]
+    attempt = terminal["prepared_attempt"]
+    closed = finalized_axon_evidence_document(
+        status=terminal["status"],
+        identity=identity,
+        observation=observation,
+        submission_attempts=terminal["submission_attempts"],
+        prepared_attempt=attempt,
+        causal_extrinsic_evidence=terminal["causal_extrinsic_evidence"],
+    )
+    addressed = {
+        "hotkey_ss58": identity.get("hotkey_ss58"),
+        "coldkey_ss58": identity.get("coldkey_ss58"),
+        **identity["axon"],
+    }
+    permitted_names = {
+        f"{kind}-{index}.json"
+        for kind in _ATTEMPT_JOURNAL_KINDS
+        for index in range(1, attempt + 1)
+    } | {"finalized.json"}
+    if (
+        terminal != closed
+        or entries - permitted_names
+        or identity.get("chain_name") != chain
+        or identity.get("genesis_hash") != genesis
+        or identity.get("netuid") != netuid
+        or addressed != expected_axon
+        or observation.get("matches") is not True
+        or observation.get("actual") != expected_axon
+    ):
+        raise AxonPublishError("retained Axon publication requires exact-runtime recovery")
 
 
 def _validate_prior_axon_attempt_authority(
@@ -1261,29 +1363,7 @@ def _guarded_external_publish(
             raise AxonPublishError(
                 "typed metagraph is absent or differs from the Axon publication netuid"
             )
-        neuron = metagraph.by_hotkey(identity["hotkey_ss58"])
-        actual = None
-        if neuron is not None:
-            published_endpoint = parse_published_endpoint(neuron.axon)
-            raw_axon = None
-            raw_axons = getattr(metagraph, "raw", {}).get("axons")
-            if isinstance(raw_axons, list) and 0 <= neuron.uid < len(raw_axons):
-                raw_axon = raw_axons[neuron.uid]
-            actual = {
-                "hotkey_ss58": neuron.hotkey,
-                "coldkey_ss58": neuron.coldkey,
-                "version": raw_axon.get("version") if isinstance(raw_axon, dict) else None,
-                "ip": published_endpoint.ip if published_endpoint else None,
-                "port": published_endpoint.port if published_endpoint else None,
-                "ip_type": raw_axon.get("ip_type") if isinstance(raw_axon, dict) else None,
-                "protocol": raw_axon.get("protocol") if isinstance(raw_axon, dict) else None,
-                "placeholder1": (
-                    raw_axon.get("placeholder1") if isinstance(raw_axon, dict) else None
-                ),
-                "placeholder2": (
-                    raw_axon.get("placeholder2") if isinstance(raw_axon, dict) else None
-                ),
-            }
+        actual = _published_axon(metagraph, identity["hotkey_ss58"])
         return {
             "matches": actual
             == {
@@ -2250,42 +2330,71 @@ def serve_axon_forever(*, netuid: int, port: int = 8091) -> None:
     endpoint = os.environ["SUBSTRATE_URL"]
     subtensor = None
     permit_rpc = None
+    discovery = None
     servers = []
     try:
         serving_config.start()
         subtensor = open_subtensor(bt, endpoint)
-        # No listener exists yet. Chain identity, durable publish recovery/submission, and one
-        # finalized permit view must all succeed before an attacker can occupy a request slot.
-        publication = _await_guarded_external_publish(
-            lambda: _guarded_external_publish(
-                bt,
-                wallet,
-                netuid,
-                subtensor,
-                publish_state_dir,
-                external_ip=external_ip,
-                external_port=external_port,
+        try:
+            discovery = FinalizedDiscovery.configured(
+                primary_endpoint=endpoint,
+                state_directory=data_dir(),
             )
+        except (OSError, ValueError) as error:
+            print(f"[miner:btauth] read admission configuration unavailable: {type(error).__name__}")
+        expected_axon = _existing_axon_identity(wallet, external_ip, external_port)
+        chain = os.environ["AURELIUS_AXON_EXPECTED_CHAIN_NAME"]
+        genesis = os.environ["AURELIUS_AXON_EXPECTED_GENESIS_HASH"].lower()
+        runtime_pin = int(os.environ["AURELIUS_RUNTIME_SPEC_PIN"])
+        transaction_pin = int(os.environ["AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN"])
+        permit_options = dict(
+            endpoint=endpoint,
+            expected_chain=chain,
+            expected_genesis=genesis,
+            runtime_pin=runtime_pin,
+            transaction_pin=transaction_pin,
+            discovery=discovery,
+            expected_axon=expected_axon,
         )
-        authority = publication.get("identity")
-        if not isinstance(authority, dict):
-            raise AxonPublishError("Axon publication omitted its explicit chain identity")
         permit_rpc = FinalizedRpc(endpoint)
+        candidate = permit_rpc.snapshot() if discovery is not None else None
+        read_only = candidate is not None and (
+            candidate.runtime_spec_version,
+            candidate.transaction_version,
+        ) != (runtime_pin, transaction_pin)
+        if read_only:
+            _require_readable_publication(
+                publish_state_dir, expected_axon, chain=chain, genesis=genesis, netuid=netuid
+            )
+        else:
+            publication = _await_guarded_external_publish(
+                lambda: _guarded_external_publish(
+                    bt,
+                    wallet,
+                    netuid,
+                    subtensor,
+                    publish_state_dir,
+                    external_ip=external_ip,
+                    external_port=external_port,
+                )
+            )
+            if not isinstance(publication.get("identity"), dict):
+                raise AxonPublishError("Axon publication omitted its explicit chain identity")
+            print(
+                f"[miner:btauth] guarded publication status={publication['status']} "
+                f"finalized_block={publication['observation']['finalized_block_number']}",
+                flush=True,
+            )
         permit_snapshot = _refresh_finalized_permits(
             registered,
             subtensor,
             permit_rpc,
             netuid,
-            endpoint=endpoint,
-            expected_chain=authority["chain_name"],
-            expected_genesis=authority["genesis_hash"],
-            runtime_pin=authority["runtime_spec_version"],
+            snapshot=candidate if read_only else None,
+            **permit_options,
         )
-        print(
-            f"[miner:btauth] guarded publication status={publication['status']} "
-            f"finalized_block={publication['observation']['finalized_block_number']}",
-            flush=True,
-        )
+        if read_only:
+            print("[miner:btauth] verified existing Axon through read admission", flush=True)
         print(
             f"[miner:btauth] finalized validator permits synced at "
             f"{permit_snapshot.block_number}; opening serving sockets",
@@ -2357,10 +2466,7 @@ def serve_axon_forever(*, netuid: int, port: int = 8091) -> None:
                     subtensor,
                     permit_rpc,
                     netuid,
-                    endpoint=endpoint,
-                    expected_chain=authority["chain_name"],
-                    expected_genesis=authority["genesis_hash"],
-                    runtime_pin=authority["runtime_spec_version"],
+                    **permit_options,
                 )
             except Exception as e:  # noqa: BLE001 — retain only the previously proven set
                 print(
@@ -2373,6 +2479,8 @@ def serve_axon_forever(*, netuid: int, port: int = 8091) -> None:
             server.server_close()
         if permit_rpc is not None:
             permit_rpc.close()
+        if discovery is not None:
+            discovery.close()
         nonce_store.close()
         close_subtensor = getattr(subtensor, "close", None)
         if callable(close_subtensor):
