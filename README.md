@@ -35,6 +35,18 @@ runtime uses cryptography **51.0.0**, py-sr25519-bindings **0.2.4**, base58 **2.
 websocket-client **1.9.2**. CI uses uv **0.13.12** on Python 3.11 and 3.12. Training dependencies
 are separate, and the [lane guides](lanes/README.md) document evaluator compatibility.
 
+### Update from main
+
+Run these commands from your existing miner checkout. For funding, update the checkout on
+your wallet machine.
+
+```sh
+git switch main
+git pull --ff-only origin main
+uv sync --all-packages --extra bt --no-dev --frozen --python 3.12
+source .venv/bin/activate
+```
+
 ## 2. Prepare your wallet
 
 The serving machine needs only your hotkey, never your private coldkey. If you don't have a
@@ -118,20 +130,24 @@ recovery and funding continue to require their exact reviewed runtime.
 
 ## 4. Fund evaluations
 
-`fund` has reviewed profiles through runtime 498 (transaction version 2). It checks the
-exact code and metadata against the server's funding terms before unlocking or sending.
-Funding on runtime 499 requires a separate review.
+Native-alpha funding (`aurelius-miner fund --method legacy`) supports Finney runtime **502**
+with transaction version **3**. [Update from main](#update-from-main) before funding. The client
+checks the exact finalized runtime code and metadata against its reviewed profile and requires
+matching funding terms from Central before it unlocks the coldkey or submits a transfer.
 
 Evaluations are paid in work-tokens (WT), bought with subnet 37 alpha. Run `fund` on your
-**wallet machine**; the coldkey must own your registered hotkey.
+**wallet machine**, using the coldkey that owns your registered hotkey. Set
+`AURELIUS_BT_WALLET`, `AURELIUS_BT_HOTKEY`, and `AURELIUS_BT_WALLET_PATH` for your
+[hotkey-only wallet view](#2-prepare-your-wallet). Point `--wallet-path` at the directory
+containing your full wallet.
 
 ```sh
-aurelius-miner fund --alpha 10 --wallet-name miner \
+aurelius-miner fund --method legacy --alpha 10 --wallet-name miner --hotkey-name default \
   --wallet-path "$HOME/.bittensor/wallets" --intent-dir "$PWD/funding/purchase-001"
 # Review the amount, destination and fee, then rerun the same command with --execute.
 ```
 
-- Credit is confirmed by a signed WT receipt, not by the chain transfer alone.
+- A signed WT receipt confirms the credit.
 - If funding stops with an error or the result is pending, rerun the command without
   `--execute` and keep the same `--intent-dir`. Once submission has been attempted, the miner
   checks that attempt without sending another transfer. Use a new directory only for a new purchase.
