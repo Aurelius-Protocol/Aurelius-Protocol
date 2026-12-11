@@ -59,6 +59,13 @@ BITTENSOR_V11_SIGNED_EXTENSIONS = (
     "CheckMetadataHash",
 )
 
+# Finney 502 places the zero-byte CheckPqBinding extension before CheckMetadataHash.
+FINNEY_502_SIGNED_EXTENSIONS = (
+    *BITTENSOR_V11_SIGNED_EXTENSIONS[:-1],
+    "CheckPqBinding",
+    BITTENSOR_V11_SIGNED_EXTENSIONS[-1],
+)
+
 
 class PreparedExtrinsicError(RuntimeError):
     """Prepared SDK evidence does not grant the claimed narrow authority."""
@@ -317,6 +324,7 @@ def validate_unsigned_dict(
     expected_period: int,
     expected_tip: int = 0,
     expected_call_data_sha256: str | None = None,
+    expected_signed_extensions: tuple[str, ...] = BITTENSOR_V11_SIGNED_EXTENSIONS,
 ) -> PreparedAuthority:
     """Validate one ``UnsignedExtrinsic.to_dict()`` without trusting SDK internals."""
 
@@ -442,7 +450,7 @@ def validate_unsigned_dict(
         raise PreparedExtrinsicError(
             "prepared Polkadot signer payload is not the reviewed signed extrinsic version"
         )
-    if payload_json.get("signedExtensions") != list(BITTENSOR_V11_SIGNED_EXTENSIONS):
+    if payload_json.get("signedExtensions") != list(expected_signed_extensions):
         raise PreparedExtrinsicError("prepared signed-extension order differs from SDK11 authority")
     if payload_json.get("mode") != 0 or payload_json.get("metadataHash") is not None:
         raise PreparedExtrinsicError("prepared payload unexpectedly enables metadata hashing")

@@ -1,8 +1,8 @@
 """Reviewed SN37 funding identities shared by terms validation and chain execution.
 
 Code pins are the node's :code storage hashes (BLAKE2b-256), not raw WASM SHA256.
-Runtimes 488, 497 and 498 match the independently attributed metadata fixtures and
-reviewed funding codecs. Unknown runtimes need their own review before they can authorize a purchase.
+The pins match the captured metadata and reviewed funding codecs. Unknown runtimes need
+their own review before they can authorize a purchase.
 """
 
 RUNTIME_PROFILES = {
@@ -34,10 +34,14 @@ RUNTIME_PROFILES = {
         "119aa43beb044dd758daf0630d8d301ab266170b2ae3d558b46f24e2cb16c8c6",
         "0x40d46b2ecf0242659b043822302ba9a9932ef7839bf65ef349706747c911121d",
     ),
+    502: (
+        "df0562612bef33d6f1351366781be4868cd01b9182cac785d218f0aefa16263a",
+        "0x75c89480832a120dff0163a2abca837efd5b6ed6ea9da3e23ddb8efefff949d3",
+    ),
 }
 
 # The transaction version is part of a runtime's code, and the coldkey signs it inside every
 # funding transfer. Each reviewed runtime carries the version its capture recorded: 1 through
-# runtime488, and 2 from runtime494 on. A chain, a retained intent or a server that names
-# another version for one of these runtimes is refused.
-RUNTIME_TRANSACTION_VERSIONS = {475: 1, 477: 1, 479: 1, 481: 1, 488: 1, 497: 2, 498: 2}
+# runtime488, 2 for 497 and 498, and 3 for 502. A chain, a retained intent or a server that
+# names another version for one of these runtimes is refused.
+RUNTIME_TRANSACTION_VERSIONS = {475: 1, 477: 1, 479: 1, 481: 1, 488: 1, 497: 2, 498: 2, 502: 3}

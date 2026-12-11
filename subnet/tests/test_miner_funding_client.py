@@ -104,7 +104,7 @@ def prepared_response():
     return snapshot, response, args
 
 
-@pytest.mark.parametrize("version", [475, 477, 479, 481, 488, 497, 498])
+@pytest.mark.parametrize("version", [475, 477, 479, 481, 488, 497, 498, 502])
 def test_signed_effective_policy_binds_real_purchase_terms(version):
     _, response, args = prepared_response()
     response["terms"]["runtime_spec_version"] = version
@@ -112,7 +112,7 @@ def test_signed_effective_policy_binds_real_purchase_terms(version):
     assert read_funding("https://example.test", **args) == response
 
 
-@pytest.mark.parametrize("version,other", [(475, 2), (481, 2), (488, 2), (497, 1)])
+@pytest.mark.parametrize("version,other", [(475, 2), (481, 2), (488, 2), (497, 1), (502, 2)])
 def test_terms_naming_another_transaction_version_than_the_reviewed_one_refuse(version, other):
     _, response, args = prepared_response()
     response["terms"]["runtime_spec_version"] = version
