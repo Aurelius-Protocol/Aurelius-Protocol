@@ -14,15 +14,19 @@ from subnet.miner.funding_client import TREASURY
 from subnet.shared.canonicalization import canonical_bytes
 from subnet.shared.ss58 import ss58_encode
 from subnet.shared.signing import keypair_from_seed, sign
-from subnet.miner.prepared_extrinsic import BITTENSOR_V11_SIGNED_EXTENSIONS
+from subnet.miner.prepared_extrinsic import (
+    BITTENSOR_V11_SIGNED_EXTENSIONS,
+    FINNEY_502_SIGNED_EXTENSIONS,
+    PreparedExtrinsicError,
+)
 import subnet.miner.funding as funding
 
 pytestmark = pytest.mark.miner
 
 
 def other_transaction_version(version):
-    """The transaction version a reviewed runtime does not carry: 1 and 2 name each other."""
-    return 1 if funding.RUNTIME_TRANSACTION_VERSIONS[version] == 2 else 2
+    """Select an earlier transaction version that this runtime does not carry."""
+    return 2 if funding.RUNTIME_TRANSACTION_VERSIONS[version] != 2 else 1
 
 
 @pytest.mark.parametrize(
@@ -259,7 +263,9 @@ def flow(tmp_path, monkeypatch, version=475):
             "transactionVersion": "0x" + transaction_version.to_bytes(4, "big").hex(),
             "era": "0x4502",
             "version": 4,
-            "signedExtensions": list(BITTENSOR_V11_SIGNED_EXTENSIONS),
+            "signedExtensions": list(
+                FINNEY_502_SIGNED_EXTENSIONS if version == 502 else BITTENSOR_V11_SIGNED_EXTENSIONS
+            ),
             "mode": 0,
             "metadataHash": None,
         },
@@ -582,15 +588,32 @@ def test_blocked_credit_or_encumbered_stake_never_signs(tmp_path, monkeypatch, f
     assert "broadcast" not in calls
 
 
-@pytest.mark.parametrize("version", [475, 477, 479, 481, 497])
+@pytest.mark.parametrize("version", [475, 477, 479, 481, 497, 502])
 def test_reviewed_funding_runtime_preserves_one_shot_ambiguous_submission(
     tmp_path, monkeypatch, version
 ):
     client, wallet, calls, args = flow(tmp_path, monkeypatch, version)
     with pytest.raises(FundingRefused, match="ambiguous"):
         funding.fund(client, wallet, execute=True, **args)
+    assert funding.fund(client, wallet, execute=True, **args)["status"] == "submission_unresolved"
     assert calls.count("broadcast") == 1
     assert args["journal"].read("prepared")["unsigned"]["spec_version"] == version
+
+
+def test_502_funding_refuses_missing_pq_extension_before_unlock(tmp_path, monkeypatch):
+    client, wallet, calls, args = flow(tmp_path, monkeypatch, 502)
+    prepare = client.prepare_call
+
+    def prepare_missing_extension(*args, **kwargs):
+        result = prepare(*args, **kwargs)
+        result.to_dict()["payload_json"]["signedExtensions"].remove("CheckPqBinding")
+        return result
+
+    monkeypatch.setattr(client, "prepare_call", prepare_missing_extension)
+    with pytest.raises(PreparedExtrinsicError, match="signed-extension order"):
+        funding.fund(client, wallet, execute=True, **args)
+    assert calls == ["plan", "prepare"]
+    assert args["journal"].read("prepared") is None
 
 
 @pytest.mark.parametrize(
@@ -612,7 +635,7 @@ def test_upgrade_during_preparation_refuses_before_unlock_or_sign(
     assert "unlock" not in calls and "broadcast" not in calls
 
 
-@pytest.mark.parametrize("version", [475, 477, 479, 481, 497])
+@pytest.mark.parametrize("version", [475, 477, 479, 481, 497, 502])
 @pytest.mark.parametrize(
     "fault", [None, "metadata", "code", "unknown", "float", "transaction", "genesis"]
 )
@@ -684,7 +707,7 @@ def test_alpha_fee_fallback_keeps_exact_fee_cap_before_unlock(tmp_path, monkeypa
     assert args["journal"].read("prepared") is None
 
 
-@pytest.mark.parametrize("version,transaction", [(478, 1), (480, 1), (496, 2), (499, 2)])
+@pytest.mark.parametrize("version,transaction", [(478, 1), (480, 1), (496, 2), (499, 2), (501, 3)])
 def test_unreviewed_funding_refuses_before_preparation_unlock_or_broadcast(
     tmp_path, monkeypatch, version, transaction
 ):

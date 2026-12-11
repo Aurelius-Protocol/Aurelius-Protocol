@@ -1,8 +1,4 @@
-"""Runtime 497 and 498 funding pins and signing bytes proven against two independent codecs.
-
-Runtime497 is the first reviewed runtime at transaction version 2. The version the coldkey
-signs is the one reviewed for that runtime: never a literal, and never the server's claim.
-"""
+"""Finney funding pins and signing bytes checked against two independent codecs."""
 
 import hashlib
 import json
@@ -17,7 +13,10 @@ from subnet.miner import axon_serve
 from subnet.miner.funding import FundingRefused, chain_scope, transfer_call
 from subnet.miner.funding_client import TREASURY
 from subnet.miner.funding_runtime import RUNTIME_PROFILES, RUNTIME_TRANSACTION_VERSIONS
-from subnet.miner.prepared_extrinsic import BITTENSOR_V11_SIGNED_EXTENSIONS
+from subnet.miner.prepared_extrinsic import (
+    BITTENSOR_V11_SIGNED_EXTENSIONS,
+    FINNEY_502_SIGNED_EXTENSIONS,
+)
 from subnet.shared.sn37_economics import GENESIS_HASH
 from subnet.shared.ss58 import ss58_encode
 
@@ -25,7 +24,7 @@ pytestmark = pytest.mark.shared
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-@pytest.fixture(scope="module", params=[497, 498])
+@pytest.fixture(scope="module", params=[497, 498, 502])
 def codecs(request):
     import bittensor as bt
     from bittensor._transport.codec import RuntimeCodec
@@ -43,16 +42,29 @@ def codecs(request):
     metadata = runtime.create_scale_object("MetadataVersioned", data=ScaleBytes(raw))
     metadata.decode()
     runtime.add_portable_registry(metadata)
-    native = RuntimeCodec(raw, spec_version=spec, transaction_version=2, spec_name="node-subtensor")
+    native = RuntimeCodec(
+        raw,
+        spec_version=spec,
+        transaction_version=RUNTIME_TRANSACTION_VERSIONS[spec],
+        spec_name="node-subtensor",
+    )
     return runtime, metadata, native, spec
 
 
 def test_reviewed_runtime_funding_signed_extensions_remain_exact(codecs):
-    _, metadata, _, _ = codecs
-    assert (
-        tuple(e["identifier"] for e in metadata.value[1]["V14"]["extrinsic"]["signed_extensions"])
-        == BITTENSOR_V11_SIGNED_EXTENSIONS
-    )
+    _, metadata, native, spec = codecs
+    registry = metadata.value[1]["V14"]
+    extensions = registry["extrinsic"]["signed_extensions"]
+    expected = FINNEY_502_SIGNED_EXTENSIONS if spec == 502 else BITTENSOR_V11_SIGNED_EXTENSIONS
+    assert tuple(extension["identifier"] for extension in extensions) == expected
+    assert native.signed_extension_identifiers() == list(expected)
+    if spec == 502:
+        check = next(
+            extension for extension in extensions if extension["identifier"] == "CheckPqBinding"
+        )
+        definitions = {entry["id"]: entry["type"]["def"] for entry in registry["types"]["types"]}
+        assert definitions[check["ty"]] == {"composite": {"fields": []}}
+        assert definitions[check["additional_signed"]] == {"tuple": []}
 
 
 @pytest.mark.parametrize("alpha", [1, 10_000_000_000, 2**64 - 2])
@@ -128,9 +140,10 @@ def signed_data(anchor, spec, transaction_version):
 
 def test_reviewed_runtime_native_mortal_signing_payload_matches_reviewed_layout(codecs):
     _, _, native, spec = codecs
-    assert RUNTIME_TRANSACTION_VERSIONS[spec] == 2
+    transaction = 3 if spec == 502 else 2
+    assert RUNTIME_TRANSACTION_VERSIONS[spec] == transaction
     parts, payload, call, anchor = signing_parts(native)
-    expected = (call, bytes.fromhex("45021c0000"), signed_data(anchor, spec, 2))
+    expected = (call, bytes.fromhex("45021c0000"), signed_data(anchor, spec, transaction))
     assert parts == expected and payload == b"".join(expected)
 
 
@@ -140,7 +153,7 @@ def test_reviewed_runtime_signing_payload_is_not_the_transaction_version_1_layou
     parts, payload, _, anchor = signing_parts(native)
     previous = signed_data(anchor, spec, 1)
     assert previous[4:8] == b"\x01\x00\x00\x00" and len(previous) == len(parts[2])
-    # Little-endian 1 and 2 differ in one byte: the low byte of the transaction version.
+    # Versions 1, 2 and 3 differ in the low byte of the transaction version.
     assert [left != right for left, right in zip(previous, parts[2])] == [
         index == 4 for index in range(len(previous))
     ]
@@ -148,14 +161,14 @@ def test_reviewed_runtime_signing_payload_is_not_the_transaction_version_1_layou
 
 
 @pytest.mark.parametrize("fault", [None, "code", "metadata", "transaction", "runtime", "genesis"])
-@pytest.mark.parametrize("spec", [497, 498])
+@pytest.mark.parametrize("spec", [497, 498, 502])
 def test_reviewed_scope_requires_exact_runtime_identity(fault, spec):
     fixture = FIXTURES / f"runtime{spec}"
     capture = json.loads((fixture / "capture.json").read_text())
     snapshot = SimpleNamespace(
         genesis_hash="0x" + "00" * 32 if fault == "genesis" else GENESIS_HASH,
         runtime_spec_version=499 if fault == "runtime" else spec,
-        transaction_version=1 if fault == "transaction" else 2,
+        transaction_version=1 if fault == "transaction" else RUNTIME_TRANSACTION_VERSIONS[spec],
         chain="Bittensor",
         head_hash=capture["block_hash"],
     )
@@ -184,7 +197,7 @@ def test_each_reviewed_funding_runtime_names_its_transaction_version():
     assert RUNTIME_TRANSACTION_VERSIONS[497] == 2
 
 
-@pytest.mark.parametrize("spec", [479, 481, 488, 497, 498])
+@pytest.mark.parametrize("spec", [479, 481, 488, 497, 498, 502])
 def test_each_capture_records_the_transaction_version_its_runtime_was_reviewed_at(spec):
     capture = json.loads((FIXTURES / f"runtime{spec}/capture.json").read_text())
     observed = capture.get("runtime") or {}

@@ -22,6 +22,8 @@ from subnet.miner.funding_runtime import (
 )
 from subnet.miner.trust import config_signing_pubkey
 from subnet.miner.prepared_extrinsic import (
+    BITTENSOR_V11_SIGNED_EXTENSIONS,
+    FINNEY_502_SIGNED_EXTENSIONS,
     encode_sr25519_extrinsic,
     validate_unsigned_dict,
     validate_era_chain_anchor,
@@ -57,7 +59,7 @@ def amount_rao(value):
 
 def transfer_call(hotkey, amount):
     require(type(amount) is int and 0 < amount < MAX_U64, "invalid alpha amount or move-all")
-    # Reviewed 475/477/479/481/488/497/498 metadata: SubtensorModule(7).transfer_stake(86),
+    # Reviewed funding metadata: SubtensorModule(7).transfer_stake(86),
     # AccountId32 x2, NetUid u16 x2 and AlphaBalance u64. No wrapper, proxy, encrypted call or
     # move-all.
     return (
@@ -176,6 +178,21 @@ def retained_runtime(unsigned):
         "unreviewed retained funding runtime",
     )
     return version
+
+
+def validate_funding_unsigned(unsigned, *, coldkey, hotkey, alpha_rao, spec_version):
+    return validate_unsigned_dict(
+        unsigned,
+        expected_address=coldkey,
+        expected_genesis_hash=GENESIS_HASH,
+        expected_spec_version=spec_version,
+        expected_transaction_version=RUNTIME_TRANSACTION_VERSIONS[spec_version],
+        expected_period=64,
+        expected_call_data_sha256=hashlib.sha256(transfer_call(hotkey, alpha_rao)).hexdigest(),
+        expected_signed_extensions=(
+            FINNEY_502_SIGNED_EXTENSIONS if spec_version == 502 else BITTENSOR_V11_SIGNED_EXTENSIONS
+        ),
+    )
 
 
 def matched_execution(rpc, match, version):
@@ -312,17 +329,12 @@ def observe(client, rpc, journal, response):
         "retained funding beneficiary differs",
     )
     retained = retained_runtime(prepared["unsigned"])
-    authority = validate_unsigned_dict(
+    authority = validate_funding_unsigned(
         prepared["unsigned"],
-        expected_address=prepared["coldkey"],
-        expected_genesis_hash=GENESIS_HASH,
-        expected_spec_version=retained,
-        expected_transaction_version=RUNTIME_TRANSACTION_VERSIONS[retained],
-        expected_period=64,
-        expected_tip=0,
-        expected_call_data_sha256=hashlib.sha256(
-            transfer_call(prepared["hotkey"], prepared["alpha_rao"])
-        ).hexdigest(),
+        coldkey=prepared["coldkey"],
+        hotkey=prepared["hotkey"],
+        alpha_rao=prepared["alpha_rao"],
+        spec_version=retained,
     )
     signature = bytes.fromhex(journal.read("signature")["signature_hex"])
     require(
@@ -550,17 +562,12 @@ def fund(client, wallet, *, bt, rpc, response, alpha_rao, max_fee_rao, execute, 
                 "funding intent changed; retained state requires observation",
             )
             unsigned = bt.UnsignedExtrinsic.from_dict(prepared["unsigned"])
-        authority = validate_unsigned_dict(
+        authority = validate_funding_unsigned(
             unsigned.to_dict(),
-            expected_address=coldkey,
-            expected_genesis_hash=GENESIS_HASH,
-            expected_spec_version=snapshot.runtime_spec_version,
-            expected_transaction_version=(
-                RUNTIME_TRANSACTION_VERSIONS[snapshot.runtime_spec_version]
-            ),
-            expected_period=64,
-            expected_tip=0,
-            expected_call_data_sha256=hashlib.sha256(transfer_call(hotkey, alpha_rao)).hexdigest(),
+            coldkey=coldkey,
+            hotkey=hotkey,
+            alpha_rao=alpha_rao,
+            spec_version=snapshot.runtime_spec_version,
         )
         latest = chain_scope(rpc)
         require(
