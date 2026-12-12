@@ -169,6 +169,10 @@ be staged again explicitly for a later window.
 
 ## Read the exact attempt
 
+Use `aurelius-sae crowns --lane qwen25_saebench_l19_v1` to see the current winner.
+With a completed result, run `aurelius-sae crowns --attempt-id ID` for a
+[side-by-side comparison](README.md#compare-with-the-current-holder).
+
 `status --accounting` puts managed-lane feedback in `accounting.managed_attempts`.
 Check `status` for the last verified stage and its timestamp. A paid attempt can be
 queued, running, awaiting a verdict, finalized, or stopped by an infrastructure
