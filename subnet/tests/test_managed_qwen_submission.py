@@ -70,6 +70,138 @@ def signed_qwen(tmp_path, monkeypatch):
     return serving, task_type
 
 
+def test_crown_read_and_same_lane_comparison(signed_qwen, tmp_path, monkeypatch, capsys):
+    from pathlib import Path
+
+    from subnet.lanes.interp_sae import crowns
+    from subnet.miner.journal import AttemptJournal
+    from subnet.shared.canonicalization import canonical_bytes
+    from subnet.shared.signing import verify
+
+    _, task = signed_qwen
+    snapshot = json.loads((tmp_path / "config.json").read_text())
+    policy = snapshot["body"]["entries"]["lane.qwen_fixture"]
+    wallet = fixed_minter("reader")
+    public = fixed_keypair("reader")[0][0]
+    winner = fixed_minter("winner").hotkey_ss58
+    example = Path(__file__).parent / "fixtures" / "managed_sae_feedback" / "completed.json"
+    attempt = json.loads(example.read_text())["managed_attempts"][0]
+    attempt.update(instance_id=policy["instance_id"], lane_id="qwen_fixture", task_type=task)
+    card = {
+        "profile_id": policy["scoring_profile_id"],
+        "policy_revision": policy["revision"],
+        "weights": policy["scoring_weights"],
+        "eligibility": attempt["eligibility"],
+        "saebench": {
+            "status": "complete",
+            "components": [
+                {"name": name, "status": "complete", "value": "0.5"} for name in METRICS
+            ],
+            "comparison": "improved_crown",
+            "composite": "0.5",
+        },
+    }
+    wire = {
+        "schema_version": 1,
+        "target": "lane.qwen_fixture",
+        "config_hash": snapshot["canonical_hash"],
+        "netuid": 37,
+        "finalized_block": 100,
+        "crown": {
+            "status": "held",
+            "hotkey": winner,
+            "confirmed_at_ms": 1234567890000,
+            "scorecard": card,
+        },
+    }
+
+    def fetch(url, *, body=None):
+        if url.endswith("/api/config"):
+            return snapshot
+        assert url.endswith("/api/miner/crown")
+        signature = bytes.fromhex(body.pop("signature_hex"))
+        assert verify(signature, b"aurelius/miner-crown/v1\x00" + canonical_bytes(body), public)
+        assert body["target"] == wire["target"]
+        return wire
+
+    monkeypatch.setattr(crowns, "request_json", fetch)
+    monkeypatch.setattr(crowns, "minter_from_env", lambda: wallet)
+    monkeypatch.setattr(crowns, "_uid", lambda *args: 243)
+    args = ["crowns", "--central", "https://central.example", "--lane", "qwen_fixture"]
+    assert miner_cli.main(args) == 0
+    output = capsys.readouterr().out
+    assert "UID 243" in output and "feature_absorption" in output and "Composite" in output
+
+    identity = {"task_type": task, "hotkey": wallet.hotkey_ss58}
+    attempt_id = AttemptJournal().ensure(identity)
+    monkeypatch.setattr(crowns, "observe", lambda *a, **kw: {"managed_attempts": [attempt]})
+    assert miner_cli.main([*args, "--attempt-id", attempt_id, "--json"]) == 0
+    comparison = json.loads(capsys.readouterr().out)["crowns"][0]["comparison"]
+    assert len(comparison["components"]) == 8
+    assert all(float(row["weighted_delta"]) == 0.015 for row in comparison["components"])
+    assert float(comparison["delta"]) == 0.12
+
+    winner_metrics = {row["name"]: row for row in card["saebench"]["components"]}
+    winner_metrics["scr"]["value"] = "0.9"
+    winner_metrics["sparse_probing"]["value"] = "0.8"
+    card["saebench"]["composite"] = "0.5875"
+    assert miner_cli.main([*args, "--attempt-id", attempt_id]) == 0
+    table = capsys.readouterr().out
+    assert table.index("scr ") < table.index("sparse_probing") < table.index("feature_absorption")
+    assert "-0.035000" in table and "+0.032500" in table
+
+    attempt["generation"] += 1
+    assert miner_cli.main([*args, "--attempt-id", attempt_id]) == 2
+    assert "same lane generation" in capsys.readouterr().out
+
+    wire["config_hash"] = "a" * 64
+    assert miner_cli.main(args) == 2
+    assert winner not in capsys.readouterr().out
+    wire["config_hash"] = snapshot["canonical_hash"]
+    card["saebench"]["components"].pop()
+    assert miner_cli.main(args) == 2
+    assert "invalid_crown" in capsys.readouterr().out
+    wire["crown"] = {"status": "vacant"}
+    assert miner_cli.main(args) == 0
+    assert "vacant" in capsys.readouterr().out
+
+
+def test_legacy_crown_keeps_holder_without_chain_or_measurements(monkeypatch):
+    from subnet.lanes.interp_sae import crowns
+
+    monkeypatch.delenv("SUBSTRATE_URL", raising=False)
+    target = "pertask.interp_sae.slot.olmo.status"
+    hotkey = fixed_minter("winner").hotkey_ss58
+    holder = {
+        "status": "held",
+        "hotkey": hotkey,
+        "epoch": 6030,
+        "scorecard": {"ce_recovery": "0.91", "top1": "0.63", "absorption": "0.07"},
+    }
+    wire = {
+        "schema_version": 1,
+        "target": target,
+        "config_hash": "f" * 64,
+        "netuid": 37,
+        "finalized_block": 100,
+        "crown": holder,
+    }
+    monkeypatch.setattr(crowns, "request_json", lambda url, body: wire)
+
+    def render_holder():
+        item = crowns._read(
+            "https://central.example", fixed_minter("reader"), 37, "f" * 64, target, None
+        )
+        assert item["uid"] is None and item["hotkey"] == hotkey
+        return crowns.render({"crowns": [{"slot": "olmo", **item}]})
+
+    output = render_holder()
+    assert "epoch 6030" in output and "ce_recovery" in output and "0.91" in output
+    assert "Composite" not in output
+    holder["scorecard"] = None
+    assert "Measurements unavailable" in render_holder()
+
+
 def test_signed_qwen_lane_can_stage_and_authorize_a_large_artifact(tmp_path, signed_qwen):
     serving, task_type = signed_qwen
     miner = fixed_minter("qwen-miner")

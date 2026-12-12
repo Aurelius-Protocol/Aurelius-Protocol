@@ -134,6 +134,23 @@ def _bench(value):
     return "composite" not in value and "comparison" not in value
 
 
+def valid_crown_card(card, policy):
+    """Only accept complete measurements for the selected profile and metric set."""
+    bench = card["saebench"]
+    return (
+        set(card) == {"profile_id", "policy_revision", "eligibility", "weights", "saebench"}
+        and card["profile_id"] == policy["scoring_profile_id"]
+        and type(card["policy_revision"]) is int
+        and 1 <= card["policy_revision"] <= policy["revision"]
+        and card["weights"] == policy["scoring_weights"]
+        and _gates(card["eligibility"])
+        and _bench(bench)
+        and bench["status"] == "complete"
+        and bench["comparison"] == "improved_crown"
+        and {row["name"] for row in bench["components"]} == set(card["weights"])
+    )
+
+
 def verified_feedback(rows, identity, validators):
     if not isinstance(rows, list) or len(rows) > 32:
         return []

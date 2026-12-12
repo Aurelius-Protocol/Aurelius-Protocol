@@ -37,6 +37,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="aurelius-sae")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("lanes", help="list signed managed lanes and legacy SAE slots")
+    crowns = sub.add_parser("crowns", help="show current holders and their measured scores")
+    target = crowns.add_mutually_exclusive_group()
+    target.add_argument("--lane", help="managed lane ID")
+    target.add_argument("--slot-id", help="legacy SAE slot ID")
+    crowns.add_argument("--central", default=os.environ.get("CENTRAL_API_URL"))
+    crowns.add_argument("--netuid", type=int, default=37)
+    crowns.add_argument("--attempt-id", help="compare a managed attempt from your journal")
+    crowns.add_argument("--journal")
+    crowns.add_argument("--json", action="store_true", help="return structured scorecards")
     for name in ("check", "preview", "prepare", "artifact-config"):
         command = sub.add_parser(name)
         selection = command.add_mutually_exclusive_group(required=True)
@@ -96,6 +105,12 @@ def main(argv=None):
     ):
         parser.error("--download-assets and --assets-dir require --eligibility")
     try:
+        if args.command == "crowns":
+            from .crowns import crown_report, render
+
+            report = crown_report(args)
+            print(json.dumps(report, indent=2) if args.json else render(report))
+            return 0 if report["status"] == "complete" else 2
         if args.command == "status":
             report = status_report(args)
         else:

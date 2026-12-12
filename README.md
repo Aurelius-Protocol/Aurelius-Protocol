@@ -305,6 +305,9 @@ Run `aurelius-miner <command> --help` for all options.
 `aurelius-sae-stage` for Qwen. The OLMo equivalents use `--slot-id`. Both competitions share
 the local journal and `aurelius-sae status --accounting`.
 
+Run `aurelius-sae crowns` to see who holds each lane and the scores recorded for the winner.
+Use `aurelius-sae crowns --attempt-id ID` to [compare a completed managed attempt](lanes/README.md#compare-with-the-current-holder).
+
 Add `--eligibility` to the Qwen bundle check to measure the three eligibility gates locally
 on a versioned public sample. See the [Qwen preflight guide](lanes/qwen25.md#local-eligibility-preflight).
 

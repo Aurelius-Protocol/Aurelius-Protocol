@@ -263,6 +263,16 @@ class WorkIdMinter:
             raise ValueError("observation signature domain required")
         return self._signer(message)
 
+    def sign_crown_read(self, body: dict) -> bytes:
+        """Sign only the read-only request for one configured crown."""
+        from subnet.shared.canonicalization import canonical_bytes
+
+        if set(body) != {"netuid", "hotkey", "target", "timestamp", "nonce", "config_hash"}:
+            raise ValueError("invalid crown request")
+        if body["hotkey"] != self.hotkey_ss58:
+            raise ValueError("crown request hotkey mismatch")
+        return self._signer(b"aurelius/miner-crown/v1\x00" + canonical_bytes(body))
+
     def sign_economics(self, message: bytes) -> bytes:
         """Sign only the separate read-only economics domain using the hotkey."""
         from subnet.shared.miner_economics import DOMAIN

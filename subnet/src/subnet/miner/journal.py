@@ -123,6 +123,13 @@ class AttemptJournal:
                 (hotkey, slot, digest, _wire(acknowledgement), time.time()),
             )
 
+    def identity(self, attempt_id: str) -> dict:
+        with self._db() as db:
+            row = db.execute("SELECT identity FROM attempts WHERE id = ?", (attempt_id,)).fetchone()
+        if row is None or hashlib.sha256(row[0].encode()).hexdigest() != attempt_id:
+            raise ValueError("unknown or inconsistent journal attempt")
+        return json.loads(row[0])
+
     def attempts(self, *, limit: int = 100) -> list[dict]:
         if type(limit) is not int or not 1 <= limit <= 1000:
             raise ValueError("journal limit must be 1..1000")
