@@ -800,8 +800,9 @@ _SERVE_AXON_CALL_INDEX = "0x0704"
 # Runtime479 has retained metadata and independent/native ServeAxon byte tests.
 # Runtimes 497, 498 and 499 retain the reviewed ServeAxon wire schema at transaction version 2.
 # Runtime481 likewise: the runtime of a local network that keeps mainnet's chain software.
+# Runtime508 keeps the schema at transaction version 3, whose signed-extension list is 502's.
 _REVIEWED_SERVE_AXON_RUNTIME_SPECS = frozenset(
-    {432, 450, 452, 453, 458, 466, 467, 468, 473, 475, 477, 479, 481, 497, 498, 499}
+    {432, 450, 452, 453, 458, 466, 467, 468, 473, 475, 477, 479, 481, 497, 498, 499, 508}
 )
 
 

@@ -3,7 +3,9 @@
 Runtime497 is the first reviewed runtime at transaction version 2. What the miner signs at 497
 is compared with runtime479, the last runtime reviewed before it: the signed-extension list,
 the extrinsic version and the ServeAxon wire schema, then the exact endpoint bytes through an
-independent codec and the SDK's.
+independent codec and the SDK's. Runtime508 is reviewed the same way against runtime502, the
+last runtime reviewed before it: the first at transaction version 3, whose signed-extension list
+508 keeps.
 """
 
 from __future__ import annotations
@@ -19,7 +21,10 @@ from scalecodec.base import RuntimeConfigurationObject, ScaleBytes
 from scalecodec.type_registry import load_type_registry_preset
 
 from subnet.miner import axon_serve
-from subnet.miner.prepared_extrinsic import BITTENSOR_V11_SIGNED_EXTENSIONS
+from subnet.miner.prepared_extrinsic import (
+    BITTENSOR_V11_SIGNED_EXTENSIONS,
+    FINNEY_502_SIGNED_EXTENSIONS,
+)
 
 pytestmark = pytest.mark.shared
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -28,6 +33,8 @@ METADATA_SHA256 = "d54cab26911b8c2d840b5bc0534945e43d43cf7be23266d5100f9c0c64ecd
 CODE_SHA256 = "a335ac30eeadb3829486179a3162387d167984efff4ae3ee787de1b4e9da1e21"
 CODE_STORAGE_HASH = "0x1ef826aebed0d77300b7da09d4e3b23ad507317d72c8c01d827537643dbf2c15"
 BLOCK_HASH = "0x99057c78d3da30f9dcf71dd5ff059355c7afa828054402c97a9fb60c30ed9635"
+# The transaction version each reviewed runtime was captured at.
+TRANSACTION_VERSIONS = {497: 2, 498: 2, 499: 2, 508: 3}
 
 
 def decoded(path):
@@ -126,17 +133,55 @@ def test_runtime499_metadata_attribution():
         )
 
 
-@pytest.fixture(scope="module", params=[497, 498, 499])
+def test_runtime508_metadata_attribution():
+    fixture = FIXTURES / "runtime508"
+    raw = (fixture / "metadata.scale").read_bytes()
+    capture = json.loads((fixture / "capture.json").read_text())
+    assert raw[:5] == b"meta\x0e"
+    assert len(raw) == capture["metadata_bytes"] == 471040
+    assert (
+        hashlib.sha256(raw).hexdigest()
+        == capture["metadata_sha256"]
+        == "c2a196289e8a289a9880fffdd0144900b7dcd28a80d6c9d4ba1808265de4d528"
+    )
+    assert capture["height"] == 9744774
+    assert capture["block_hash"] == (
+        "0x106027221a27556f0c2c04238b2f36bc152726e3ccdb089ae663ec54c85516d9"
+    )
+    assert capture["code_bytes"] == 3415256
+    assert capture["code_storage_hash"] == (
+        "0xfff89d91c8b0ad16124429cdfff864269a27cf135a4b5bd572f0890cd73ae9e9"
+    )
+    assert capture["runtime"]["specVersion"] == 508
+    assert capture["runtime"]["transactionVersion"] == capture["transaction_version"] == 3
+    providers = capture["providers"]
+    assert len({provider["endpoint"] for provider in providers}) == len(providers) == 2
+    for provider in providers:
+        assert provider["metadata_sha256"] == capture["metadata_sha256"]
+        assert provider["code_storage_hash"] == capture["code_storage_hash"]
+        assert (
+            provider["code_sha256"]
+            == capture["code_sha256"]
+            == "bfdc937db26ae7d8790c4c93ea02553ad0d90149aea73105f33d664c967adcef"
+        )
+
+
+@pytest.fixture(scope="module", params=[497, 498, 499, 508])
 def independent(request):
     path = FIXTURES / f"runtime{request.param}" / "metadata.scale"
     return request.param, path, decoded(path)
 
 
 def test_serve_axon_signing_extensions_are_unchanged_since_479(independent):
-    _, _, (_, _, document) = independent
+    """The list is the one the runtime's transaction version declares: 479's at 2, 502's at 3."""
+    spec, _, (_, _, document) = independent
     identifiers = tuple(item["identifier"] for item in document["extrinsic"]["signed_extensions"])
-    assert identifiers == BITTENSOR_V11_SIGNED_EXTENSIONS
-    earlier = decoded(FIXTURES / "runtime479/metadata.scale")[2]
+    if spec == 508:
+        assert identifiers == FINNEY_502_SIGNED_EXTENSIONS
+        earlier = decoded(FIXTURES / "runtime502/metadata.scale")[2]
+    else:
+        assert identifiers == BITTENSOR_V11_SIGNED_EXTENSIONS
+        earlier = decoded(FIXTURES / "runtime479/metadata.scale")[2]
     assert identifiers == tuple(
         item["identifier"] for item in earlier["extrinsic"]["signed_extensions"]
     )
@@ -210,7 +255,7 @@ def test_sn37_endpoints_match_independent_and_native_codecs(independent, port):
     native = RuntimeCodec(
         path.read_bytes(),
         spec_version=spec,
-        transaction_version=2,
+        transaction_version=TRANSACTION_VERSIONS[spec],
         spec_name="node-subtensor",
     )
     call = native.compose_call("SubtensorModule", "serve_axon", args)
@@ -227,4 +272,17 @@ def test_sn37_endpoints_match_independent_and_native_codecs(independent, port):
 
 
 def test_serve_axon_explicitly_reviewed():
-    assert {497, 498, 499} <= axon_serve._REVIEWED_SERVE_AXON_RUNTIME_SPECS
+    assert {497, 498, 499, 508} <= axon_serve._REVIEWED_SERVE_AXON_RUNTIME_SPECS
+
+
+@pytest.mark.parametrize("spec", [506, 507, 509])
+def test_a_later_or_unreviewed_runtime_still_refuses(spec):
+    """506, 507 and 509 were never reviewed here: none may plan a ServeAxon."""
+    assert spec not in axon_serve._REVIEWED_SERVE_AXON_RUNTIME_SPECS
+    with pytest.raises(axon_serve.AxonPublishError, match="no reviewed exact call schema"):
+        axon_serve._validate_planned_serve_axon_call(
+            SimpleNamespace(),
+            SimpleNamespace(data=b"", spec_version=spec),
+            runtime_pin=spec,
+            expected_call_args={},
+        )

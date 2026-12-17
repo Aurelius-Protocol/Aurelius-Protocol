@@ -59,7 +59,8 @@ BITTENSOR_V11_SIGNED_EXTENSIONS = (
     "CheckMetadataHash",
 )
 
-# Finney 502 places the zero-byte CheckPqBinding extension before CheckMetadataHash.
+# Finney 502 places the zero-byte CheckPqBinding extension before CheckMetadataHash. Every
+# runtime that keeps transaction version 3 signs this list; funding selects it by that version.
 FINNEY_502_SIGNED_EXTENSIONS = (
     *BITTENSOR_V11_SIGNED_EXTENSIONS[:-1],
     "CheckPqBinding",
