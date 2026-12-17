@@ -22,7 +22,10 @@ from subnet.shared.canonicalization import canonical_bytes, parse_canonical_json
 
 PROFILE = "metagraph-v11-v1"
 CHANNEL = "stable-mainnet"
-MAX_CATALOG_BYTES = 1_048_576
+# The catalog's bounds, the same two every reader holds: 4,096 admissions in 4 MiB. The list only
+# grows, and reached 1,024 admissions on 2026-12-16; a reader bound to the earlier 1,024 entries
+# refuses every catalog after that, on every permit refresh.
+MAX_CATALOG_BYTES = 4_194_304
 MAX_VALIDITY_SECONDS = 604_800
 MAX_RPC_HEAD_LAG = 64
 _U64_MAX = (1 << 64) - 1
@@ -162,7 +165,7 @@ def _verify_catalog(raw: bytes, root, *, genesis: str, now: int) -> dict:
     admissions, revoked = body["admissions"], body["revocations"]
     _require(
         type(admissions) is list
-        and 1 <= len(admissions) <= 1024
+        and 1 <= len(admissions) <= 4096
         and all(type(item) is dict and set(item) == _ADMISSION_FIELDS for item in admissions)
         and type(revoked) is list
         and len(revoked) <= 4096
