@@ -175,6 +175,47 @@ def test_read_admission_refuses_invalid_evidence(catalog, monkeypatch, fault):
         )
 
 
+def test_read_admission_takes_a_catalog_above_the_old_bound_and_refuses_one_past_the_new(
+    catalog, monkeypatch
+):
+    """A miner verifies the fetched catalog on every permit refresh and keeps no copy of it, so the
+    catalog's bounds are the bounds it serves under: past 1,024 entries and still serving, refused
+    one entry past 4,096 and one byte past 4 MiB."""
+    client, body, grant, sign = catalog
+    primary = Provider()
+    other_bundle = dict(grant, dependencies_sha256="bb" * 32)  # never this miner's grant
+
+    def serve(entries):
+        body["admissions"] = entries
+        body["sequence"] += 1
+        raw = sign(body)
+        monkeypatch.setattr(subject, "_catalog_bytes", lambda _url: raw)
+        return raw
+
+    def admit():
+        client(Provider()).admit(
+            primary, primary.snapshot(), expected_chain="Bittensor", expected_genesis=GENESIS
+        )
+
+    raw = serve([grant, *([other_bundle] * 1024)])
+    assert len(raw) <= 1_048_576, "1,025 entries are inside the old envelope"
+    admit()
+    serve([grant, *([other_bundle] * 4095)])
+    admit()
+    serve([grant, *([other_bundle] * 4096)])
+    with pytest.raises(subject.DiscoveryUnavailable, match="catalog_admissions"):
+        admit()
+    serve([grant])
+    padded = sign(body)
+    monkeypatch.setattr(
+        subject,
+        "_catalog_bytes",
+        lambda _url: padded + b" " * (subject.MAX_CATALOG_BYTES - len(padded) + 1),
+    )
+    with pytest.raises(subject.DiscoveryUnavailable, match="catalog_size"):
+        admit()
+
+
 def test_read_admission_uses_latest_shared_height_without_crossing_the_primary_runtime(catalog):
     client, _, _, _ = catalog
     primary = Provider()
