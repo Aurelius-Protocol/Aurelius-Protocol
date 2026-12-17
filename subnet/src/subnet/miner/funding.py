@@ -180,6 +180,19 @@ def retained_runtime(unsigned):
     return version
 
 
+def reviewed_signed_extensions(spec_version):
+    """The signed-extension list a reviewed runtime's transaction version declares.
+
+    A spec version is not a signing envelope: what a coldkey signs is declared by the
+    transaction version. Versions 1 and 2 sign the list reviewed from runtime479 on, and
+    version 3 the list 502 introduced, which 508 keeps. Another version is refused until a
+    runtime carrying it is reviewed.
+    """
+    transaction = RUNTIME_TRANSACTION_VERSIONS[spec_version]
+    require(transaction in (1, 2, 3), "unreviewed funding transaction version")
+    return FINNEY_502_SIGNED_EXTENSIONS if transaction == 3 else BITTENSOR_V11_SIGNED_EXTENSIONS
+
+
 def validate_funding_unsigned(unsigned, *, coldkey, hotkey, alpha_rao, spec_version):
     return validate_unsigned_dict(
         unsigned,
@@ -189,9 +202,7 @@ def validate_funding_unsigned(unsigned, *, coldkey, hotkey, alpha_rao, spec_vers
         expected_transaction_version=RUNTIME_TRANSACTION_VERSIONS[spec_version],
         expected_period=64,
         expected_call_data_sha256=hashlib.sha256(transfer_call(hotkey, alpha_rao)).hexdigest(),
-        expected_signed_extensions=(
-            FINNEY_502_SIGNED_EXTENSIONS if spec_version == 502 else BITTENSOR_V11_SIGNED_EXTENSIONS
-        ),
+        expected_signed_extensions=reviewed_signed_extensions(spec_version),
     )
 
 
