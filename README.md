@@ -73,7 +73,7 @@ cp .env.example .env
 set -a
 . ./.env
 set +a
-export AURELIUS_RUNTIME_SPEC_PIN=508
+export AURELIUS_RUNTIME_SPEC_PIN=509
 export AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN=3
 umask 077
 mkdir -p "$AURELIUS_MINER_DATA" "$AURELIUS_AXON_PUBLISH_STATE_DIR" \
@@ -82,7 +82,7 @@ chmod 700 "$AURELIUS_AXON_PUBLISH_STATE_DIR"
 aurelius-miner serve --netuid "$NETUID" --port 8091
 ```
 
-- When upgrading an existing install, set `AURELIUS_RUNTIME_SPEC_PIN=508` and
+- When upgrading an existing install, set `AURELIUS_RUNTIME_SPEC_PIN=509` and
   `AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN=3` in the serving environment. Preserve your
   previous Axon journal and reconcile any pending publication before switching
   `AURELIUS_AXON_PUBLISH_STATE_DIR` to the new runtime directory and restarting the miner.
@@ -130,7 +130,7 @@ recovery and funding continue to require their exact reviewed runtime.
 
 ## 4. Fund evaluations
 
-Native-alpha funding (`aurelius-miner fund --method legacy`) supports Finney runtime **508**
+Native-alpha funding (`aurelius-miner fund --method legacy`) supports Finney runtime **509**
 with transaction version **3**. [Update from main](#update-from-main) before funding. The client
 checks the exact finalized runtime code and metadata against its reviewed profile and requires
 matching funding terms from Central before it unlocks the coldkey or submits a transfer.
@@ -267,7 +267,7 @@ as shown above.
 `AURELIUS_AXON_EXPECTED_GENESIS_HASH`, `AURELIUS_REQUIRE_HOTKEY_ONLY_WALLET` and
 `AURELIUS_MINER_HTTP_PORT`.
 
-`AURELIUS_RUNTIME_SPEC_PIN` (`508`) and `AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN` (`3`) must
+`AURELIUS_RUNTIME_SPEC_PIN` (`509`) and `AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN` (`3`) must
 match the [finalized chain runtime](lanes/lane1.md#read-the-finalized-chain-head). After a chain upgrade, update this repository and its pins together; the miner refuses a mismatch.
 
 ### Optional

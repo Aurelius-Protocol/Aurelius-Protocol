@@ -24,7 +24,7 @@ pytestmark = pytest.mark.shared
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-@pytest.fixture(scope="module", params=[497, 498, 502, 508])
+@pytest.fixture(scope="module", params=[497, 498, 502, 508, 509])
 def codecs(request):
     import bittensor as bt
     from bittensor._transport.codec import RuntimeCodec
@@ -55,7 +55,7 @@ def test_reviewed_runtime_funding_signed_extensions_remain_exact(codecs):
     _, metadata, native, spec = codecs
     registry = metadata.value[1]["V14"]
     extensions = registry["extrinsic"]["signed_extensions"]
-    # 508 signs the list 502 introduced: both carry transaction version 3.
+    # 508 and 509 sign the list 502 introduced: all three carry transaction version 3.
     expected = (
         FINNEY_502_SIGNED_EXTENSIONS
         if RUNTIME_TRANSACTION_VERSIONS[spec] == 3
@@ -145,7 +145,7 @@ def signed_data(anchor, spec, transaction_version):
 
 def test_reviewed_runtime_native_mortal_signing_payload_matches_reviewed_layout(codecs):
     _, _, native, spec = codecs
-    transaction = 3 if spec in (502, 508) else 2
+    transaction = 3 if spec in (502, 508, 509) else 2
     assert RUNTIME_TRANSACTION_VERSIONS[spec] == transaction
     parts, payload, call, anchor = signing_parts(native)
     expected = (call, bytes.fromhex("45021c0000"), signed_data(anchor, spec, transaction))
@@ -166,7 +166,7 @@ def test_reviewed_runtime_signing_payload_is_not_the_transaction_version_1_layou
 
 
 @pytest.mark.parametrize("fault", [None, "code", "metadata", "transaction", "runtime", "genesis"])
-@pytest.mark.parametrize("spec", [497, 498, 502, 508])
+@pytest.mark.parametrize("spec", [497, 498, 502, 508, 509])
 def test_reviewed_scope_requires_exact_runtime_identity(fault, spec):
     fixture = FIXTURES / f"runtime{spec}"
     capture = json.loads((fixture / "capture.json").read_text())
@@ -200,10 +200,15 @@ def test_reviewed_scope_requires_exact_runtime_identity(fault, spec):
 def test_each_reviewed_funding_runtime_names_its_transaction_version():
     assert set(RUNTIME_TRANSACTION_VERSIONS) == set(RUNTIME_PROFILES)
     assert RUNTIME_TRANSACTION_VERSIONS[497] == 2
-    assert RUNTIME_TRANSACTION_VERSIONS[502] == RUNTIME_TRANSACTION_VERSIONS[508] == 3
+    assert (
+        RUNTIME_TRANSACTION_VERSIONS[502]
+        == RUNTIME_TRANSACTION_VERSIONS[508]
+        == RUNTIME_TRANSACTION_VERSIONS[509]
+        == 3
+    )
 
 
-@pytest.mark.parametrize("spec", [479, 481, 488, 497, 498, 502, 508])
+@pytest.mark.parametrize("spec", [479, 481, 488, 497, 498, 502, 508, 509])
 def test_each_capture_records_the_transaction_version_its_runtime_was_reviewed_at(spec):
     capture = json.loads((FIXTURES / f"runtime{spec}/capture.json").read_text())
     observed = capture.get("runtime") or {}
@@ -223,7 +228,7 @@ def test_example_configuration_pins_a_reviewed_runtime_and_its_transaction_versi
         if separator and name in names:
             pins[name] = value
     spec = int(pins["AURELIUS_RUNTIME_SPEC_PIN"])
-    assert spec == 508
+    assert spec == 509
     assert spec in axon_serve._REVIEWED_SERVE_AXON_RUNTIME_SPECS and spec in RUNTIME_PROFILES
     pinned_transaction_version = int(pins["AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN"])
     assert pinned_transaction_version == RUNTIME_TRANSACTION_VERSIONS[spec]
