@@ -1,5 +1,8 @@
 # Runtime509 serving and funding client verification
 
+Runtime 600 has been reviewed since this was written: the pins and the refused set it names are
+history, and the current ones are in [the 600 record](funding-runtime600-verification.md).
+
 The public miner admits runtime509 at transaction version 3: `aurelius-miner serve` for the
 ServeAxon call, and `aurelius-miner fund` using the exact reviewed metadata SHA256 and `:code`
 storage BLAKE2b-256 hash. The earlier funding profiles remain available, each at the

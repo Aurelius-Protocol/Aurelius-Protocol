@@ -62,7 +62,7 @@ def test_transfer_is_one_exact_native_mainnet_call():
     assert amount_rao(str(Decimal("10.125"))) == 10_125_000_000
 
 
-@pytest.mark.parametrize("version", [475, 477, 479, 481, 488, 497, 498, 508, 509])
+@pytest.mark.parametrize("version", [475, 477, 479, 481, 488, 497, 498, 508, 509, 600])
 @pytest.mark.parametrize(
     "fault",
     [
@@ -590,7 +590,7 @@ def test_blocked_credit_or_encumbered_stake_never_signs(tmp_path, monkeypatch, f
     assert "broadcast" not in calls
 
 
-@pytest.mark.parametrize("version", [475, 477, 479, 481, 497, 502, 508, 509])
+@pytest.mark.parametrize("version", [475, 477, 479, 481, 497, 502, 508, 509, 600])
 def test_reviewed_funding_runtime_preserves_one_shot_ambiguous_submission(
     tmp_path, monkeypatch, version
 ):
@@ -602,7 +602,7 @@ def test_reviewed_funding_runtime_preserves_one_shot_ambiguous_submission(
     assert args["journal"].read("prepared")["unsigned"]["spec_version"] == version
 
 
-@pytest.mark.parametrize("version", [502, 508, 509])
+@pytest.mark.parametrize("version", [502, 508, 509, 600])
 def test_version_3_funding_refuses_missing_pq_extension_before_unlock(
     tmp_path, monkeypatch, version
 ):
@@ -640,7 +640,7 @@ def test_upgrade_during_preparation_refuses_before_unlock_or_sign(
     assert "unlock" not in calls and "broadcast" not in calls
 
 
-@pytest.mark.parametrize("version", [475, 477, 479, 481, 497, 502, 508, 509])
+@pytest.mark.parametrize("version", [475, 477, 479, 481, 497, 502, 508, 509, 600])
 @pytest.mark.parametrize(
     "fault", [None, "metadata", "code", "unknown", "float", "transaction", "genesis"]
 )
@@ -714,7 +714,17 @@ def test_alpha_fee_fallback_keeps_exact_fee_cap_before_unlock(tmp_path, monkeypa
 
 @pytest.mark.parametrize(
     "version,transaction",
-    [(478, 1), (480, 1), (496, 2), (499, 2), (501, 3), (506, 3), (507, 3), (510, 3)],
+    [
+        (478, 1),
+        (480, 1),
+        (496, 2),
+        (499, 2),
+        (501, 3),
+        (506, 3),
+        (507, 3),
+        (510, 3),
+        (610, 3),
+    ],
 )
 def test_unreviewed_funding_refuses_before_preparation_unlock_or_broadcast(
     tmp_path, monkeypatch, version, transaction
