@@ -46,12 +46,16 @@ RUNTIME_PROFILES = {
         "1023f28c13fdfbc49e0915370274fa1f281f7247a83823b8ef5f7d4a90843331",
         "0x88e1ca4c20acfa9b632874d0368cc03305d3de7bae5869fd68e63938287ead98",
     ),
+    600: (
+        "92f6e8738897bd3b42f9d01e0770b5226f9ec4fc1715a8c5d68ea94ece89a617",
+        "0x334855c0480954ea8f29ec080bf073fc6df55448b8a37c581de2983472f18a27",
+    ),
 }
 
 # The transaction version is part of a runtime's code, and the coldkey signs it inside every
 # funding transfer. Each reviewed runtime carries the version its capture recorded: 1 through
-# runtime488, 2 for 497 and 498, and 3 for 502, 508 and 509. A chain, a retained intent or a server
-# that names another version for one of these runtimes is refused.
+# runtime488, 2 for 497 and 498, and 3 for 502, 508, 509 and 600. A chain, a retained intent or a
+# server that names another version for one of these runtimes is refused.
 RUNTIME_TRANSACTION_VERSIONS = {
     475: 1,
     477: 1,
@@ -63,4 +67,5 @@ RUNTIME_TRANSACTION_VERSIONS = {
     502: 3,
     508: 3,
     509: 3,
+    600: 3,
 }
