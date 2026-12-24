@@ -68,12 +68,12 @@ machine, keeping its permissions (`0700` directories, `0600` files), and set
 ## 3. Configure and serve
 
 ```sh
-cp .env.example .env
+cp serve.env.example .env
 # Edit .env: replace every REPLACE_WITH value.
 set -a
 . ./.env
 set +a
-export AURELIUS_RUNTIME_SPEC_PIN=600
+export AURELIUS_RUNTIME_SPEC_PIN=602
 export AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN=3
 umask 077
 mkdir -p "$AURELIUS_MINER_DATA" "$AURELIUS_AXON_PUBLISH_STATE_DIR" \
@@ -82,7 +82,7 @@ chmod 700 "$AURELIUS_AXON_PUBLISH_STATE_DIR"
 aurelius-miner serve --netuid "$NETUID" --port 8091
 ```
 
-- When upgrading an existing install, set `AURELIUS_RUNTIME_SPEC_PIN=600` and
+- When upgrading an existing install, set `AURELIUS_RUNTIME_SPEC_PIN=602` and
   `AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN=3` in the serving environment. Preserve your
   previous Axon journal and reconcile any pending publication before switching
   `AURELIUS_AXON_PUBLISH_STATE_DIR` to the new runtime directory and restarting the miner.
@@ -129,6 +129,9 @@ at the same corroborated finalized block. Axon publication, pending submission
 recovery and funding continue to require their exact reviewed runtime.
 
 ## 4. Fund evaluations
+
+Finney 602/3 is reviewed for Axon serving only. Legacy funding stays closed on 602.
+Do not use an older runtime pin to attempt a purchase.
 
 Native-alpha funding (`aurelius-miner fund --method legacy`) supports Finney runtime **600**
 with transaction version **3**. [Update from main](#update-from-main) before funding. The client
@@ -242,7 +245,7 @@ remain reserved for manual review. Protect the state directory like your miner j
 
 ## Environment variables
 
-Start from [.env.example](.env.example). The miner does **not** load `.env` by itself; export it
+Start from [serve.env.example](serve.env.example). The miner does **not** load `.env` by itself; export it
 as shown above.
 
 ### You must set
@@ -267,7 +270,7 @@ as shown above.
 `AURELIUS_AXON_EXPECTED_GENESIS_HASH`, `AURELIUS_REQUIRE_HOTKEY_ONLY_WALLET` and
 `AURELIUS_MINER_HTTP_PORT`.
 
-`AURELIUS_RUNTIME_SPEC_PIN` (`600`) and `AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN` (`3`) must
+`AURELIUS_RUNTIME_SPEC_PIN` (`602`) and `AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN` (`3`) must
 match the [finalized chain runtime](lanes/lane1.md#read-the-finalized-chain-head). After a chain upgrade, update this repository and its pins together; the miner refuses a mismatch.
 
 ### Optional
