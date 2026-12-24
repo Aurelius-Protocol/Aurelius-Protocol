@@ -233,3 +233,12 @@ def test_example_configuration_pins_a_reviewed_runtime_and_its_transaction_versi
     assert spec in axon_serve._REVIEWED_SERVE_AXON_RUNTIME_SPECS and spec in RUNTIME_PROFILES
     pinned_transaction_version = int(pins["AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN"])
     assert pinned_transaction_version == RUNTIME_TRANSACTION_VERSIONS[spec]
+
+
+def test_serving_only_sample_cannot_enable_legacy_funding():
+    sample = (FIXTURES.parents[2] / "serve.env.example").read_text().splitlines()
+    assert "AURELIUS_RUNTIME_SPEC_PIN=602" in sample
+    assert "AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN=3" in sample
+    assert 602 in axon_serve._REVIEWED_SERVE_AXON_RUNTIME_SPECS
+    assert 602 not in RUNTIME_PROFILES
+    assert 602 not in RUNTIME_TRANSACTION_VERSIONS

@@ -68,7 +68,7 @@ machine, keeping its permissions (`0700` directories, `0600` files), and set
 ## 3. Configure and serve
 
 ```sh
-cp .env.example .env
+cp serve.env.example .env
 # Edit .env: replace every REPLACE_WITH value.
 set -a
 . ./.env
@@ -245,7 +245,7 @@ remain reserved for manual review. Protect the state directory like your miner j
 
 ## Environment variables
 
-Start from [.env.example](.env.example). The miner does **not** load `.env` by itself; export it
+Start from [serve.env.example](serve.env.example). The miner does **not** load `.env` by itself; export it
 as shown above.
 
 ### You must set
