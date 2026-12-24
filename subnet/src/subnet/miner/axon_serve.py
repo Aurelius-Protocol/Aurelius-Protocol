@@ -805,7 +805,28 @@ _SERVE_AXON_CALL_INDEX = "0x0704"
 # Runtime602 retains the v3 extensions and exact ServeAxon bytes (runtime602 fixture).
 # Runtime600 keeps it as well: its metadata differs from 509's in two bytes, the spec number.
 _REVIEWED_SERVE_AXON_RUNTIME_SPECS = frozenset(
-    {432, 450, 452, 453, 458, 466, 467, 468, 473, 475, 477, 479, 481, 497, 498, 499, 508, 509, 600, 602}
+    {
+        432,
+        450,
+        452,
+        453,
+        458,
+        466,
+        467,
+        468,
+        473,
+        475,
+        477,
+        479,
+        481,
+        497,
+        498,
+        499,
+        508,
+        509,
+        600,
+        602,
+    }
 )
 
 
