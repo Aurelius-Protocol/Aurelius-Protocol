@@ -802,9 +802,10 @@ _SERVE_AXON_CALL_INDEX = "0x0704"
 # Runtime481 likewise: the runtime of a local network that keeps mainnet's chain software.
 # Runtime508 keeps the schema at transaction version 3, whose signed-extension list is 502's.
 # Runtime509 keeps it too: between the two the ServeAxon call and the extension list did not move.
+# Runtime602 retains the v3 extensions and exact ServeAxon bytes (runtime602 fixture).
 # Runtime600 keeps it as well: its metadata differs from 509's in two bytes, the spec number.
 _REVIEWED_SERVE_AXON_RUNTIME_SPECS = frozenset(
-    {432, 450, 452, 453, 458, 466, 467, 468, 473, 475, 477, 479, 481, 497, 498, 499, 508, 509, 600}
+    {432, 450, 452, 453, 458, 466, 467, 468, 473, 475, 477, 479, 481, 497, 498, 499, 508, 509, 600, 602}
 )
 
 
