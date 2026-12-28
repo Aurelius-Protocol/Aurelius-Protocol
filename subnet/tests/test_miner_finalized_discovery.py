@@ -240,7 +240,10 @@ def test_read_admission_uses_latest_shared_height_without_crossing_the_primary_r
         admit()
 
 
-def test_read_only_restart_reaches_listener_without_publication(monkeypatch, tmp_path):
+@pytest.mark.parametrize("read_required,missing", [(False, False), (True, False), (True, True)])
+def test_read_only_restart_reaches_listener_without_publication(
+    monkeypatch, tmp_path, read_required, missing
+):
     class Started(Exception):
         pass
 
@@ -299,6 +302,16 @@ def test_read_only_restart_reaches_listener_without_publication(monkeypatch, tmp
         axon_serve, "_guarded_external_publish", lambda *a, **kw: pytest.fail("publication called")
     )
 
+    if read_required:
+        monkeypatch.setenv("AURELIUS_AXON_PUBLICATION_MODE", "read-only")
+        monkeypatch.setenv("AURELIUS_RUNTIME_SPEC_PIN", "499")
+    if missing:
+        monkeypatch.setattr(axon_serve.FinalizedDiscovery, "configured", lambda **kw: None)
+        with pytest.raises(axon_serve.AxonPublishError, match="requires finalized discovery"):
+            axon_serve.serve_axon_forever(netuid=37)
+        assert not events and not list(tmp_path.iterdir())
+        return
+
     def listener(*args, **kwargs):
         assert events == ["admitted"]
         raise Started()
@@ -317,7 +330,8 @@ def test_unresolved_publication_fences_read_only_restart(tmp_path):
         )
 
 
-def test_read_admission_refreshes_permits_only_for_the_unchanged_axon(monkeypatch):
+@pytest.mark.parametrize("read_required", [False, True])
+def test_read_admission_refreshes_permits_only_for_the_unchanged_axon(monkeypatch, read_required):
     permit = SimpleNamespace(hotkey="new-validator", validator_permit=True)
     graph = SimpleNamespace(netuid=37, block=HEIGHT, validators=[permit], neurons=[permit])
     subtensor = SimpleNamespace(subnets=SimpleNamespace(metagraph=lambda *a, **kw: graph))
@@ -339,8 +353,9 @@ def test_read_admission_refreshes_permits_only_for_the_unchanged_axon(monkeypatc
             endpoint="wss://finney.example:443",
             expected_chain="Bittensor",
             expected_genesis=GENESIS,
-            runtime_pin=498,
+            runtime_pin=499 if read_required else 498,
             transaction_pin=2,
+            require_read_admission=read_required,
             discovery=admission,
             expected_axon=configured,
         )
