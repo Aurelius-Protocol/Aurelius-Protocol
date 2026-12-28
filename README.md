@@ -259,6 +259,7 @@ as shown above.
 | `AURELIUS_AXON_EXTERNAL_IP` | Your public IPv4 | Address advertised on-chain. |
 | `AURELIUS_AXON_EXTERNAL_PORT` | `8091` | Advertised port. |
 | `AURELIUS_AXON_PUBLISH_STATE_DIR` | Absolute directory (`0700`) | Endpoint-publication state. |
+| `AURELIUS_AXON_PUBLICATION_MODE` | `guarded` (default) or `read-only` | In read-only mode, require finalized discovery and an exact existing Axon even on the pinned runtime. Never submit an Axon update. |
 | `AURELIUS_BITTENSOR_NONCE_DB` | Absolute SQLite path | Replay protection. |
 | `AURELIUS_MINER_DATA` | Absolute directory | Staging pool and incentive acceptance. |
 | `AURELIUS_MINER_JOURNAL` | Absolute SQLite path | Your submission and accounting history. |

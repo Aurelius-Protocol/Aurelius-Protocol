@@ -1079,6 +1079,7 @@ def _refresh_finalized_permits(
     transaction_pin: int | None = None,
     discovery: FinalizedDiscovery | None = None,
     expected_axon: dict | None = None,
+    require_read_admission: bool = False,
     snapshot=None,
 ):
     """Install permits after a finalized SDK read within the applicable authority."""
@@ -1087,7 +1088,9 @@ def _refresh_finalized_permits(
     off_pin = snapshot.runtime_spec_version != runtime_pin or (
         transaction_pin is not None and snapshot.transaction_version != transaction_pin
     )
-    admitted_read = discovery is not None and off_pin
+    if require_read_admission and discovery is None:
+        raise AxonPublishError("read-only mode requires finalized discovery")
+    admitted_read = discovery is not None and (off_pin or require_read_admission)
     if admitted_read:
         snapshot = discovery.admit(
             rpc, snapshot, expected_chain=expected_chain, expected_genesis=expected_genesis
@@ -2315,6 +2318,10 @@ def advertised_port(bind_port: int, raw: str | None = None) -> int:
 
 def serve_axon_forever(*, netuid: int, port: int = 8091) -> None:
     validate_miner_startup_posture()
+    mode = os.environ.get("AURELIUS_AXON_PUBLICATION_MODE", "guarded")
+    if mode not in {"guarded", "read-only"}:
+        raise AxonPublishError("invalid AURELIUS_AXON_PUBLICATION_MODE")
+    read_required = mode == "read-only"
     fixture_validator = os.environ.get("AURELIUS_FIXTURE_VALIDATOR_HOTKEY")
     if fixture_validator is not None:
         try:
@@ -2374,7 +2381,10 @@ def serve_axon_forever(*, netuid: int, port: int = 8091) -> None:
         genesis = os.environ["AURELIUS_AXON_EXPECTED_GENESIS_HASH"].lower()
         runtime_pin = int(os.environ["AURELIUS_RUNTIME_SPEC_PIN"])
         transaction_pin = int(os.environ["AURELIUS_RUNTIME_TRANSACTION_VERSION_PIN"])
+        if read_required and discovery is None:
+            raise AxonPublishError("read-only mode requires finalized discovery")
         permit_options = dict(
+            require_read_admission=read_required,
             endpoint=endpoint,
             expected_chain=chain,
             expected_genesis=genesis,
@@ -2385,10 +2395,15 @@ def serve_axon_forever(*, netuid: int, port: int = 8091) -> None:
         )
         permit_rpc = FinalizedRpc(endpoint)
         candidate = permit_rpc.snapshot() if discovery is not None else None
-        read_only = candidate is not None and (
-            candidate.runtime_spec_version,
-            candidate.transaction_version,
-        ) != (runtime_pin, transaction_pin)
+        read_only = (
+            read_required
+            or candidate is not None
+            and (
+                candidate.runtime_spec_version,
+                candidate.transaction_version,
+            )
+            != (runtime_pin, transaction_pin)
+        )
         if read_only:
             _require_readable_publication(
                 publish_state_dir, expected_axon, chain=chain, genesis=genesis, netuid=netuid
