@@ -826,6 +826,7 @@ _REVIEWED_SERVE_AXON_RUNTIME_SPECS = frozenset(
         509,
         600,
         602,
+        603,
     }
 )
 

@@ -36,7 +36,7 @@ CODE_SHA256 = "a335ac30eeadb3829486179a3162387d167984efff4ae3ee787de1b4e9da1e21"
 CODE_STORAGE_HASH = "0x1ef826aebed0d77300b7da09d4e3b23ad507317d72c8c01d827537643dbf2c15"
 BLOCK_HASH = "0x99057c78d3da30f9dcf71dd5ff059355c7afa828054402c97a9fb60c30ed9635"
 # The transaction version each reviewed runtime was captured at.
-TRANSACTION_VERSIONS = {497: 2, 498: 2, 499: 2, 508: 3, 509: 3, 600: 3, 602: 3}
+TRANSACTION_VERSIONS = {497: 2, 498: 2, 499: 2, 508: 3, 509: 3, 600: 3, 602: 3, 603: 3}
 
 
 def decoded(path):
@@ -262,7 +262,7 @@ def test_runtime600_metadata_differs_from_509_in_the_spec_number_alone():
     assert earlier[367527:367531] == later[367527:367531] == b"\x01\x00\x00\x00"
 
 
-@pytest.fixture(scope="module", params=[497, 498, 499, 508, 509, 600, 602])
+@pytest.fixture(scope="module", params=[497, 498, 499, 508, 509, 600, 602, 603])
 def independent(request):
     path = FIXTURES / f"runtime{request.param}" / "metadata.scale"
     return request.param, path, decoded(path)
@@ -275,11 +275,11 @@ def test_serve_axon_signing_extensions_are_unchanged_since_479(independent):
     """
     spec, _, (_, _, document) = independent
     identifiers = tuple(item["identifier"] for item in document["extrinsic"]["signed_extensions"])
-    if spec in (508, 509, 600, 602):
+    if spec in (508, 509, 600, 602, 603):
         assert identifiers == FINNEY_502_SIGNED_EXTENSIONS
         # Each is compared with the last runtime reviewed before it: 502 for 508, 508 for 509,
-        # 509 for 600.
-        reviewed_before = {508: 502, 509: 508, 600: 509, 602: 600}
+        # 509 for 600, 600 for 602 and 602 for 603.
+        reviewed_before = {508: 502, 509: 508, 600: 509, 602: 600, 603: 602}
         earlier = decoded(FIXTURES / f"runtime{reviewed_before[spec]}/metadata.scale")[2]
     else:
         assert identifiers == BITTENSOR_V11_SIGNED_EXTENSIONS
@@ -407,11 +407,47 @@ def test_finney_602_capture():
         )
 
 
+def test_finney_603_capture():
+    fixture = FIXTURES / "runtime603"
+    record = json.loads((fixture / "capture.json").read_bytes())
+    assert record["agree"] is True and not record["provider_failures"]
+    assert record["height"] == 9816525
+    assert (
+        record["block_hash"] == "0xe60e5e11857fe2fad5c5c9bf752429de5ae50e5e7fd521bb024e87660b1e4a82"
+    )
+    assert record["genesis"] == "0x2f0555cc76fc2840a25a6ea3b9637146806f1f44b090c175ffde2a7e5ab36c03"
+    metadata = (fixture / "metadata.scale").read_bytes()
+    assert len(metadata) == 482814
+    providers = record["providers"]
+    assert set(providers) == {"archive.chain.opentensor.ai", "bittensor-finney.api.onfinality.io"}
+    first, second = providers.values()
+    assert first["runtime"] == second["runtime"]
+    for name, observed in providers.items():
+        assert observed["metadata_bytes"] == len(metadata)
+        assert observed["code_bytes"] == 2715590
+        assert observed["endpoint"] == name
+        assert observed["runtime"]["specVersion"] == 603
+        assert observed["runtime"]["transactionVersion"] == 3
+        assert observed["metadata_sha256"] == hashlib.sha256(metadata).hexdigest()
+        assert (
+            observed["metadata_sha256"]
+            == "75bb981e8afb78b52ffcec4f84d828bc133882186b834f84dc396900eadcb021"
+        )
+        assert (
+            observed["code_sha256"]
+            == "6f870070346129cdcd5718a4b55d46e3cccf2039fb1db9a7f463a371177487ee"
+        )
+        assert (
+            observed["code_storage_hash"]
+            == "0x7cedc4921cd7e2e6c88de0fb8a9d0ea43236f0a6b6cb8d5969c8724e273d698d"
+        )
+
+
 def test_serve_axon_explicitly_reviewed():
-    assert {497, 498, 499, 508, 509, 600, 602} <= axon_serve._REVIEWED_SERVE_AXON_RUNTIME_SPECS
+    assert {497, 498, 499, 508, 509, 600, 602, 603} <= axon_serve._REVIEWED_SERVE_AXON_RUNTIME_SPECS
 
 
-@pytest.mark.parametrize("spec", [506, 507, 510, 601, 603, 610])
+@pytest.mark.parametrize("spec", [506, 507, 510, 601, 604, 605, 610])
 def test_a_later_or_unreviewed_runtime_still_refuses(spec):
     """These runtime versions were never reviewed here: none may plan a ServeAxon."""
     assert spec not in axon_serve._REVIEWED_SERVE_AXON_RUNTIME_SPECS
